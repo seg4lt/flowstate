@@ -8,7 +8,6 @@ import {
   useTerminal,
 } from "@/stores/terminal-store";
 import { TerminalTab } from "./TerminalTab";
-import "@xterm/xterm/css/xterm.css";
 
 const DOCK_MIN_HEIGHT = 120;
 const DOCK_MAX_HEIGHT = 900;
@@ -206,7 +205,7 @@ export function TerminalDock() {
   // wait until `cwd` is a real path: we freeze `tab.cwd` at creation
   // time and pass it straight into TerminalTab's effect, so a tab
   // born with an empty cwd would later see its prop change and
-  // rebuild the xterm/PTY from scratch.
+  // rebuild the terminal/PTY from scratch.
   //
   // We only auto-spawn on a false→true transition of `dockOpen` or
   // when the user switches into a project that has no tab pool yet.
@@ -266,14 +265,14 @@ export function TerminalDock() {
   const activeTab = projectState?.tabs[projectState.activeTabIndex];
 
   // NB: we do NOT early-return on !dockOpen. Unmounting the subtree
-  // would dispose every xterm instance and kill every PTY, which
+  // would dispose every terminal instance and kill every PTY, which
   // violates the "background instances stay alive" requirement.
   // Instead we toggle `display` so React keeps the tab components
   // mounted; the WebGL addon is released via the isVisible prop
   // below so hidden tabs don't hold a GPU context.
   return (
     <div
-      className="relative z-20 shrink-0 flex-col border-t border-border bg-background text-xs"
+      className="flowstate-terminal-dock terminal-chrome relative z-20 flex shrink-0 flex-col border-t border-border text-xs"
       style={{
         height: state.dockHeight,
         display: dockOpen ? "flex" : "none",
@@ -290,8 +289,8 @@ export function TerminalDock() {
         }}
       />
 
-      {/* Tab strip */}
-      <div className="flex h-8 shrink-0 items-center gap-0.5 border-b border-border px-1 text-muted-foreground">
+      {/* Tab strip — terminal-chrome receives clicks over native Ghostty */}
+      <div className="terminal-chrome flex h-8 shrink-0 items-center gap-0.5 border-b border-border bg-background px-1 text-muted-foreground">
         {projectState?.tabs.map((tab, idx) => {
           const active = idx === projectState.activeTabIndex;
           return (
@@ -364,7 +363,7 @@ export function TerminalDock() {
           switching threads doesn't kill PTYs. Only the active
           project's active tab is visible; the rest use display:none
           (same pattern as inactive tabs within a single project). */}
-      <div className="relative min-h-0 flex-1">
+      <div className="flowstate-terminal-dock-panel relative min-h-0 flex-1 overflow-hidden">
         {Array.from(state.projects.entries()).map(([pKey, pState]) => {
           const isActiveProject = pKey === projectKey;
           return pState.tabs.map((tab) => {
@@ -372,8 +371,8 @@ export function TerminalDock() {
             return (
               <div
                 key={tab.id}
-                className="absolute inset-0 p-1"
-                style={{ display: isActive ? "block" : "none" }}
+                className="absolute inset-0 flex min-h-0 flex-col overflow-hidden p-1"
+                style={{ display: isActive ? "flex" : "none" }}
               >
                 <TerminalTab
                   tabId={tab.id}
@@ -392,6 +391,14 @@ export function TerminalDock() {
                       type: "close_tab",
                       projectKey: pKey,
                       tabId: tab.id,
+                    })
+                  }
+                  onNotificationChange={(notification) =>
+                    dispatch({
+                      type: "set_tab_notification",
+                      projectKey: pKey,
+                      tabId: tab.id,
+                      notification,
                     })
                   }
                 />

@@ -59,7 +59,7 @@ use zenui_daemon_core::{
 use zenui_runtime_core::ConnectionObserver;
 
 mod pty;
-use pty::{PtyEvent, PtyId, PtyManager};
+use pty::PtyEvent;
 
 mod shell_env;
 
@@ -2104,44 +2104,168 @@ fn init_tracing() {
 
 #[tauri::command]
 fn pty_open(
-    manager: State<'_, PtyManager>,
+    app: tauri::AppHandle,
     cols: u16,
     rows: u16,
     cwd: Option<String>,
     shell: Option<String>,
+    terminal_id: Option<String>,
     on_event: Channel<PtyEvent>,
-) -> Result<PtyId, String> {
-    manager.open(cols, rows, cwd, shell, on_event)
+) -> Result<String, String> {
+    let runtime = app
+        .try_state::<transport_tauri::TauriDaemonState>()
+        .ok_or_else(|| "runtime is not ready".to_string())?
+        .runtime
+        .clone();
+    let terminal_id = if let Some(id) = terminal_id.filter(|id| !id.is_empty()) {
+        if !runtime.terminal_contains(&id) {
+            return Err(format!("terminal not found: {id}"));
+        }
+        runtime
+            .resize_terminal(&id, cols, rows)
+            .map_err(|e| e.to_string())?;
+        id
+    } else {
+        runtime
+            .open_user_terminal(cwd, shell, cols, rows)
+            .map_err(|e| e.to_string())?
+    };
+
+    let stream_runtime = runtime.clone();
+    let stream_id = terminal_id.clone();
+    std::thread::Builder::new()
+        .name(format!("flowstate-terminal-ui-{stream_id}"))
+        .spawn(move || stream_runtime_terminal(stream_runtime, stream_id, on_event))
+        .map_err(|e| format!("spawn terminal stream: {e}"))?;
+
+    Ok(terminal_id)
 }
 
 #[tauri::command]
-fn pty_write(manager: State<'_, PtyManager>, id: PtyId, data: Vec<u8>) -> Result<(), String> {
-    manager.write(id, &data)
+fn pty_write(app: tauri::AppHandle, id: String, data: Vec<u8>) -> Result<(), String> {
+    app.try_state::<transport_tauri::TauriDaemonState>()
+        .ok_or_else(|| "runtime is not ready".to_string())?
+        .runtime
+        .write_user_terminal(&id, &data)
+        .map_err(|e| e.to_string())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum PtyPasteOutcome {
+    Text,
+    ForwardCtrlV,
+    Empty,
+}
+
+/// Read the OS clipboard and inject into a PTY. WebKit often omits `clipboardData`
+/// on paste events inside embedded terminals; this path uses the native clipboard API.
+#[tauri::command]
+fn pty_paste_text(
+    app: tauri::AppHandle,
+    id: String,
+    bracketed: bool,
+) -> Result<PtyPasteOutcome, String> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+
+    let clipboard = app.clipboard();
+    let text = match clipboard.read_text() {
+        Ok(text) => text,
+        Err(text_err) => {
+            return match clipboard.read_image() {
+                Ok(_) => Ok(PtyPasteOutcome::ForwardCtrlV),
+                Err(image_err) => Err(format!(
+                    "clipboard read text: {text_err}; clipboard read image: {image_err}"
+                )),
+            };
+        }
+    };
+
+    if text.is_empty() {
+        return match clipboard.read_image() {
+            Ok(_) => Ok(PtyPasteOutcome::ForwardCtrlV),
+            Err(_) => Ok(PtyPasteOutcome::Empty),
+        };
+    }
+
+    let payload = if bracketed {
+        let safe = text.replace('\x1b', "");
+        format!("\x1b[200~{safe}\x1b[201~")
+    } else {
+        text
+    };
+    app.try_state::<transport_tauri::TauriDaemonState>()
+        .ok_or_else(|| "runtime is not ready".to_string())?
+        .runtime
+        .write_user_terminal(&id, payload.as_bytes())
+        .map_err(|e| e.to_string())?;
+    Ok(PtyPasteOutcome::Text)
 }
 
 #[tauri::command]
 fn pty_resize(
-    manager: State<'_, PtyManager>,
-    id: PtyId,
+    app: tauri::AppHandle,
+    id: String,
     cols: u16,
     rows: u16,
 ) -> Result<(), String> {
-    manager.resize(id, cols, rows)
+    app.try_state::<transport_tauri::TauriDaemonState>()
+        .ok_or_else(|| "runtime is not ready".to_string())?
+        .runtime
+        .resize_terminal(&id, cols, rows)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn pty_pause(manager: State<'_, PtyManager>, id: PtyId) -> Result<(), String> {
-    manager.pause(id)
+fn pty_pause(_id: String) -> Result<(), String> {
+    Ok(())
 }
 
 #[tauri::command]
-fn pty_resume(manager: State<'_, PtyManager>, id: PtyId) -> Result<(), String> {
-    manager.resume(id)
+fn pty_resume(_id: String) -> Result<(), String> {
+    Ok(())
 }
 
 #[tauri::command]
-fn pty_kill(manager: State<'_, PtyManager>, id: PtyId) -> Result<(), String> {
-    manager.kill(id)
+fn pty_kill(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    app.try_state::<transport_tauri::TauriDaemonState>()
+        .ok_or_else(|| "runtime is not ready".to_string())?
+        .runtime
+        .kill_terminal(&id)
+        .map_err(|e| e.to_string())
+}
+
+fn stream_runtime_terminal(
+    runtime: Arc<zenui_runtime_core::RuntimeCore>,
+    terminal_id: String,
+    channel: Channel<PtyEvent>,
+) {
+    let mut offset = 0;
+    loop {
+        match runtime.await_terminal_raw(&terminal_id, offset, 30_000) {
+            Ok(chunk) => {
+                offset = chunk.next_offset;
+                if !chunk.bytes.is_empty()
+                    && channel
+                        .send(PtyEvent::Data { bytes: chunk.bytes })
+                        .is_err()
+                {
+                    break;
+                }
+                if !chunk.running {
+                    let _ = channel.send(PtyEvent::Exit {
+                        code: chunk.exit_code,
+                    });
+                    break;
+                }
+            }
+            Err(err) => {
+                tracing::warn!(%terminal_id, error = %err, "terminal UI stream ended");
+                let _ = channel.send(PtyEvent::Exit { code: None });
+                break;
+            }
+        }
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -2218,6 +2342,42 @@ async fn popout_thread(
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
+
+/// Pop out a terminal thread into its own window. Uses `terminal-{id}` as
+/// the deterministic label so re-clicking re-focuses the existing window.
+#[tauri::command]
+async fn popout_terminal(
+    app: tauri::AppHandle,
+    terminal_id: String,
+    always_on_top: bool,
+) -> Result<(), String> {
+    let label = format!("terminal-{terminal_id}");
+
+    if let Some(existing) = app.get_webview_window(&label) {
+        let _ = existing.set_always_on_top(always_on_top);
+        let _ = existing.unminimize();
+        let _ = existing.show();
+        return existing.set_focus().map_err(|e| e.to_string());
+    }
+
+    let url = format!("/terminal/{terminal_id}?popout=1");
+    let builder = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App(url.into()))
+        .title("flowstate — terminal")
+        .inner_size(720.0, 480.0)
+        .min_inner_size(400.0, 300.0)
+        .always_on_top(always_on_top);
+
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+
+    builder
+        .build()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
 
 #[tauri::command]
 async fn set_window_always_on_top(
@@ -2853,7 +3013,9 @@ pub fn run() {
     // doc on `shell_env` for the rationale.
     shell_env::hydrate_from_login_shell();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         // Auto-updater + process plugins. The frontend calls
@@ -2911,7 +3073,6 @@ pub fn run() {
                 let _ = (app, event);
             }
         })
-        .manage(PtyManager::new())
         .manage(DiffTasks::default())
         // Per-worktree fff-search file pickers. Lazily populated on
         // first `list_project_files` call per worktree; the
@@ -3962,11 +4123,13 @@ pub fn run() {
                         reveal_in_file_manager,
                         pty_open,
                         pty_write,
+                        pty_paste_text,
                         pty_resize,
                         pty_pause,
                         pty_resume,
                         pty_kill,
                         popout_thread,
+                        popout_terminal,
                         set_window_always_on_top,
                         get_user_config,
                         set_user_config,
@@ -4059,8 +4222,8 @@ pub fn run() {
                 // Previously on macOS this hid the window instead — bad
                 // DX, made the red button feel broken.
                 tauri::WindowEvent::CloseRequested { .. } if is_main => {
-                    if let Some(pty) = window.try_state::<PtyManager>() {
-                        pty.kill_all();
+                    if let Some(state) = window.try_state::<transport_tauri::TauriDaemonState>() {
+                        state.runtime.kill_all_terminals();
                     }
                     if let Some(state) = window.try_state::<AppLifecycle>() {
                         state.lifecycle.request_shutdown();
@@ -4090,13 +4253,13 @@ pub fn run() {
                 // fallback — any code path that destroys the main
                 // window without going through CloseRequested (plugin
                 // teardown, OS-driven close) still trips the daemon
-                // shutdown. For popouts this is a no-op: PtyManager
-                // and AppLifecycle are global state, so calling them
+                // shutdown. For popouts this is a no-op: terminal
+                // runtime state and AppLifecycle are global, so calling them
                 // here would tear down terminals and the daemon that
                 // belong to the main window.
                 tauri::WindowEvent::Destroyed if is_main => {
-                    if let Some(pty) = window.try_state::<PtyManager>() {
-                        pty.kill_all();
+                    if let Some(state) = window.try_state::<transport_tauri::TauriDaemonState>() {
+                        state.runtime.kill_all_terminals();
                     }
                     if let Some(state) = window.try_state::<AppLifecycle>() {
                         state.lifecycle.request_shutdown();
@@ -4185,8 +4348,8 @@ pub fn run() {
                 if let Some(state) = app_handle.try_state::<AppLifecycle>() {
                     state.lifecycle.request_shutdown();
                 }
-                if let Some(pty) = app_handle.try_state::<PtyManager>() {
-                    pty.kill_all();
+                if let Some(state) = app_handle.try_state::<transport_tauri::TauriDaemonState>() {
+                    state.runtime.kill_all_terminals();
                 }
 
                 // Install the shutdown watchdog exactly once. Runs on

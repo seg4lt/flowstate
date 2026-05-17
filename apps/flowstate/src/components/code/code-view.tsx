@@ -1351,7 +1351,7 @@ export function CodeView(props: CodeViewProps) {
 
   return (
     <div
-      className="flex h-full min-w-0 flex-col overflow-hidden"
+      className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
     >
       <header
         // Only the top-level code route is the window's titlebar — when
@@ -1463,9 +1463,12 @@ export function CodeView(props: CodeViewProps) {
         </div>
       </header>
 
-      <div ref={splitContainerRef} className="flex min-h-0 min-w-0 flex-1">
+      <div
+        ref={splitContainerRef}
+        className="flex min-h-0 min-w-0 flex-1 overflow-hidden"
+      >
         {/* ── LEFT: search + viewer column ──────────────────── */}
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {/* Search palette — ported from zen-tools. A modal popup
               with a Files / Content mode toggle, query input,
               ranked result list on the left, and a lazy-loaded
@@ -1592,7 +1595,7 @@ export function CodeView(props: CodeViewProps) {
         {/* ── RIGHT: file tree column (collapsed or expanded) ── */}
         {treeCollapsed ? (
           <aside
-            className="flex shrink-0 flex-col items-center border-l border-border bg-background py-1.5"
+            className="flex min-h-0 shrink-0 flex-col items-center overflow-hidden border-l border-border bg-background py-1.5"
             style={{ width: TREE_COLLAPSED_WIDTH }}
             aria-label="File tree (collapsed)"
           >
@@ -1618,7 +1621,7 @@ export function CodeView(props: CodeViewProps) {
               onResize={setTreeWidth}
             />
             <aside
-              className="flex shrink-0 flex-col border-l border-border bg-background"
+              className="flex min-h-0 shrink-0 flex-col overflow-hidden border-l border-border bg-background"
               style={{ width: treeWidth }}
             >
               <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2 text-[10px] uppercase tracking-wide text-muted-foreground">

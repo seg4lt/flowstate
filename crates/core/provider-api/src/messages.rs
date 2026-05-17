@@ -415,6 +415,19 @@ pub enum RuntimeEvent {
     /// The active goal for the session was cleared. Frontend drops its
     /// per-session goal entry on receipt.
     ThreadGoalCleared { session_id: String },
+    /// An agent opened a backend PTY via `terminal_open`. The desktop
+    /// UI should register a sidebar terminal thread (under the
+    /// session's project, or General when unassigned) and attach the
+    /// WASM view to `terminal_id` instead of spawning a second PTY.
+    TerminalThreadOpened {
+        terminal_id: String,
+        session_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        project_id: Option<String>,
+        cwd: String,
+        #[serde(default, skip_serializing_if = "is_false_msg")]
+        visible: bool,
+    },
     /// Aggregated background-task projection. Emitted by runtime-core
     /// each time a background-Bash tool call's lifecycle state changes
     /// (started, shell id resolved, output snapshot updated, completed,

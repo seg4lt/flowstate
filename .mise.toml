@@ -1,25 +1,24 @@
 # Project-local tool versions. Pinning Node to 24 here because:
 #
 #  * Node 20.x (still common in default PATHs) is pre-`require(esm)` and
-#    chokes on jsdom → html-encoding-sniffer@6 → @exodus/bytes (ESM-only):
-#        Error [ERR_REQUIRE_ESM]: require() of ES Module
-#          @exodus/bytes/encoding-lite.js …
-#    `require(esm)` is only available starting in Node 20.19 / 22.12.
-#  * Node 25 ships its own experimental `globalThis.localStorage`
-#    (gated on `--localstorage-file`) that shadows jsdom's Storage
-#    implementation inside the vitest jsdom environment, making
-#    `window.localStorage.clear` not-a-function and failing
-#    usage-range-picker.test.tsx.
+#    chokes on jsdom → html-encoding-sniffer@6 → @exodus/bytes (ESM-only).
+#  * Node 25 ships experimental `globalThis.localStorage` that breaks vitest.
 #
-# Node 24 avoids both landmines: it supports `require(esm)` natively
-# (no ERR_REQUIRE_ESM) and doesn't expose the experimental localStorage.
-# Pin here so `mise install` / `mise use` resolves the right version
-# regardless of whatever Node a contributor's shell has on PATH.
+# Node 24 avoids both. `mise install` / `mise run` pick these up automatically.
 [tools]
 node = "24"
 pnpm = "latest"
-# Used as the cross-compile linker via cargo-zigbuild for `just
-# build-windows`. Pinned to "latest" because zig releases are
-# generally backward-compatible for this use case and we always
-# want the freshest mingw / Windows-compat patches.
-zig = "latest"
+
+[tasks."tauri:dev"]
+description = "Run flowstate Tauri dev"
+dir = "apps/flowstate"
+run = "pnpm tauri dev"
+
+[tasks."tauri:build"]
+description = "Production Tauri build"
+dir = "apps/flowstate"
+run = "pnpm tauri build"
+
+[tasks.dev]
+description = "Alias for tauri:dev"
+depends = ["tauri:dev"]

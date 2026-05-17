@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { ChevronDown, Check, Loader2 } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
+import { ChevronDown, Check, Loader2, SquareTerminal } from "lucide-react";
 import { Command as CmdkPrimitive } from "cmdk";
 import {
   Command,
@@ -8,9 +9,15 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+import {
+  CommandSeparator,
+} from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useApp } from "@/stores/app-store";
+import { NO_PROJECT_KEY, useTerminal } from "@/stores/terminal-store";
 import { useProviderEnabled } from "@/hooks/use-provider-enabled";
+import { isMacOS } from "@/lib/popout";
+import { openTerminalThread } from "@/lib/open-terminal-thread";
 import { rememberPickedModel } from "@/lib/model-settings";
 import { readDefaultModel } from "@/lib/defaults-settings";
 import { FOCUS_CHAT_INPUT_EVENT } from "@/lib/keyboard-shortcuts";
@@ -53,7 +60,12 @@ export function ProviderSelector({
   onProviderChange,
 }: ProviderSelectorProps) {
   const { state, send } = useApp();
+  const { dispatch: termDispatch } = useTerminal();
+  const navigate = useNavigate();
   const { isProviderEnabled } = useProviderEnabled();
+  const nativeTerminal =
+    typeof window !== "undefined" &&
+    ("__TAURI_INTERNALS__" in window || isMacOS());
   const [open, setOpen] = useState(false);
   const [pendingProvider, setPendingProvider] =
     useState<ProviderKind | null>(null);
@@ -114,6 +126,30 @@ export function ProviderSelector({
     } finally {
       setPendingProvider(null);
     }
+  }
+
+  function handleOpenTerminal() {
+    setOpen(false);
+    const session =
+      state.sessions.get(sessionId) ??
+      state.archivedSessions.find((s) => s.sessionId === sessionId);
+    const projectId = session?.projectId;
+    const project = projectId
+      ? state.projects.find((p) => p.projectId === projectId)
+      : undefined;
+    const projectKey = projectId ?? NO_PROJECT_KEY;
+    const cwd = project?.path?.trim() ?? "";
+    const sortOrder = state.sessionDisplay.get(sessionId)?.sortOrder ?? null;
+    openTerminalThread({
+      dispatch: termDispatch,
+      navigate: (terminalId) =>
+        navigate({ to: "/terminal/$terminalId", params: { terminalId } }),
+      projectKey,
+      cwd,
+      replacedSessionId: sessionId,
+      sortOrder,
+    });
+    void send({ type: "delete_session", session_id: sessionId });
   }
 
   return (
@@ -202,6 +238,19 @@ export function ProviderSelector({
                 </CommandItem>
               );
             })}
+            {nativeTerminal && (
+              <>
+                <CommandSeparator />
+                <CommandItem
+                  value="terminal shell native"
+                  onSelect={handleOpenTerminal}
+                >
+                  <span className="mr-2 w-3" />
+                  <SquareTerminal className="mr-2 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <span className="flex-1 truncate">Terminal</span>
+                </CommandItem>
+              </>
+            )}
           </CommandList>
         </Command>
       </PopoverContent>

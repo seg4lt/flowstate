@@ -376,6 +376,91 @@ pub fn capability_tools() -> Vec<AgentCapabilityTool> {
                 "required": ["base_project_id", "branch", "initial_message"]
             }),
         },
+        AgentCapabilityTool {
+            name: "terminal_list",
+            description: "List backend-owned terminal sessions visible to agents, including cwd, command, running state, activity state, transcript offset, and whether agent writes are allowed.",
+            input_schema: json!({ "type": "object", "properties": {} }),
+        },
+        AgentCapabilityTool {
+            name: "terminal_open",
+            description: "Open a backend-owned PTY terminal in the user's login shell ($SHELL). Omit `command` to use the default shell — do not pass `bash` unless you need bash specifically. Set `cwd` to the target project directory. The UI registers a sidebar terminal under that project.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "cwd": { "type": "string" },
+                    "command": { "type": "string", "description": "Optional. Omit for the user's default login shell." },
+                    "args": { "type": "array", "items": { "type": "string" } },
+                    "env": { "type": "object", "additionalProperties": { "type": "string" } },
+                    "cols": { "type": "integer", "minimum": 1, "maximum": 1000 },
+                    "rows": { "type": "integer", "minimum": 1, "maximum": 1000 },
+                    "visible": { "type": "boolean" },
+                    "agent_writable": { "type": "boolean" }
+                }
+            }),
+        },
+        AgentCapabilityTool {
+            name: "terminal_write",
+            description: "Write text to a terminal's stdin. To submit a command/message, set submit=true or include a trailing newline in text. To insert a newline without submitting, set submit=false and include \\n in text. Also accepts \\r or \\r\\n for raw Enter. User-owned terminals require explicit write permission or agent_writable=true.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "terminal_id": { "type": "string" },
+                    "text": { "type": "string" },
+                    "submit": {
+                        "type": "boolean",
+                        "description": "true presses Enter after text. false preserves \\n as newline-only input. Omit for legacy behavior: trailing \\n is treated as Enter."
+                    }
+                },
+                "required": ["terminal_id", "text"]
+            }),
+        },
+        AgentCapabilityTool {
+            name: "terminal_read",
+            description: "Read cleaned terminal transcript text from a byte offset. The transcript deduplicates TUI scroll redraws. Always advance using next_offset; do not re-read earlier offsets unless debugging.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "terminal_id": { "type": "string" },
+                    "offset": { "type": "integer", "minimum": 0 }
+                },
+                "required": ["terminal_id"]
+            }),
+        },
+        AgentCapabilityTool {
+            name: "terminal_await",
+            description: "Wait until a terminal emits more transcript text, changes activity state, exits, or the timeout expires.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "terminal_id": { "type": "string" },
+                    "offset": { "type": "integer", "minimum": 0 },
+                    "timeout_ms": { "type": "integer", "minimum": 1, "maximum": 600000 }
+                },
+                "required": ["terminal_id"]
+            }),
+        },
+        AgentCapabilityTool {
+            name: "terminal_snapshot",
+            description: "Read the current rendered terminal screen and scrollback context from the backend VT model. Prefer this over terminal_read for full-screen TUI apps such as Codex, Copilot, Claude, fzf, vim, and similar redraw-heavy programs.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "terminal_id": { "type": "string" }
+                },
+                "required": ["terminal_id"]
+            }),
+        },
+        AgentCapabilityTool {
+            name: "terminal_kill",
+            description: "Kill a backend-owned terminal process.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "terminal_id": { "type": "string" }
+                },
+                "required": ["terminal_id"]
+            }),
+        },
     ]
 }
 
@@ -402,6 +487,33 @@ pub fn parse_runtime_call(tool_name: &str, args: &Value) -> Result<RuntimeCall, 
             .and_then(|n| u32::try_from(n).ok())
     };
     let get_u64 = |key: &str| -> Option<u64> { obj.get(key).and_then(Value::as_u64) };
+    let get_u16 = |key: &str| -> Option<u16> {
+        obj.get(key)
+            .and_then(Value::as_u64)
+            .and_then(|n| u16::try_from(n).ok())
+    };
+    let get_string_array = |key: &str| -> Vec<String> {
+        obj.get(key)
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let get_string_map = |key: &str| -> std::collections::BTreeMap<String, String> {
+        obj.get(key)
+            .and_then(Value::as_object)
+            .map(|map| {
+                map.iter()
+                    .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
 
     let get_provider = || -> Option<crate::ProviderKind> {
         let raw = get_str("provider")?;
@@ -481,6 +593,37 @@ pub fn parse_runtime_call(tool_name: &str, args: &Value) -> Result<RuntimeCall, 
             await_reply: obj.get("await_reply").and_then(Value::as_bool),
             timeout_secs: get_u64("timeout_secs"),
         }),
+        "terminal_list" => Ok(RuntimeCall::TerminalList),
+        "terminal_open" => Ok(RuntimeCall::TerminalOpen {
+            cwd: get_str("cwd"),
+            command: get_str("command"),
+            args: get_string_array("args"),
+            env: get_string_map("env"),
+            cols: get_u16("cols"),
+            rows: get_u16("rows"),
+            visible: obj.get("visible").and_then(Value::as_bool),
+            agent_writable: obj.get("agent_writable").and_then(Value::as_bool),
+        }),
+        "terminal_write" => Ok(RuntimeCall::TerminalWrite {
+            terminal_id: get_required_str("terminal_id")?,
+            text: get_required_str("text")?,
+            submit: obj.get("submit").and_then(Value::as_bool),
+        }),
+        "terminal_read" => Ok(RuntimeCall::TerminalRead {
+            terminal_id: get_required_str("terminal_id")?,
+            offset: get_u64("offset"),
+        }),
+        "terminal_await" => Ok(RuntimeCall::TerminalAwait {
+            terminal_id: get_required_str("terminal_id")?,
+            offset: get_u64("offset"),
+            timeout_ms: get_u64("timeout_ms"),
+        }),
+        "terminal_snapshot" => Ok(RuntimeCall::TerminalSnapshot {
+            terminal_id: get_required_str("terminal_id")?,
+        }),
+        "terminal_kill" => Ok(RuntimeCall::TerminalKill {
+            terminal_id: get_required_str("terminal_id")?,
+        }),
         other => Err(format!("unknown runtime call tool `{other}`")),
     }
 }
@@ -536,6 +679,94 @@ mod tests {
     }
 
     #[test]
+    fn parses_terminal_open_and_io_tools() {
+        let call = parse_runtime_call(
+            "terminal_open",
+            &json!({
+                "cwd": "/tmp",
+                "command": "/bin/sh",
+                "args": ["-lc", "cat"],
+                "env": { "FLOWSTATE_TEST": "1" },
+                "cols": 100,
+                "rows": 30,
+                "visible": true,
+                "agent_writable": true
+            }),
+        )
+        .unwrap();
+        match call {
+            RuntimeCall::TerminalOpen {
+                cwd,
+                command,
+                args,
+                env,
+                cols,
+                rows,
+                visible,
+                agent_writable,
+            } => {
+                assert_eq!(cwd.as_deref(), Some("/tmp"));
+                assert_eq!(command.as_deref(), Some("/bin/sh"));
+                assert_eq!(args, vec!["-lc", "cat"]);
+                assert_eq!(env.get("FLOWSTATE_TEST").map(String::as_str), Some("1"));
+                assert_eq!(cols, Some(100));
+                assert_eq!(rows, Some(30));
+                assert_eq!(visible, Some(true));
+                assert_eq!(agent_writable, Some(true));
+            }
+            other => panic!("wrong variant: {other:?}"),
+        }
+
+        match parse_runtime_call(
+            "terminal_write",
+            &json!({"terminal_id": "term_1", "text": "hi", "submit": true}),
+        )
+        .unwrap()
+        {
+            RuntimeCall::TerminalWrite {
+                terminal_id,
+                text,
+                submit,
+            } => {
+                assert_eq!(terminal_id, "term_1");
+                assert_eq!(text, "hi");
+                assert_eq!(submit, Some(true));
+            }
+            other => panic!("wrong variant: {other:?}"),
+        }
+        assert!(matches!(
+            parse_runtime_call(
+                "terminal_read",
+                &json!({"terminal_id": "term_1", "offset": 4})
+            )
+            .unwrap(),
+            RuntimeCall::TerminalRead {
+                offset: Some(4),
+                ..
+            }
+        ));
+        assert!(matches!(
+            parse_runtime_call(
+                "terminal_await",
+                &json!({"terminal_id": "term_1", "offset": 4, "timeout_ms": 100})
+            )
+            .unwrap(),
+            RuntimeCall::TerminalAwait {
+                timeout_ms: Some(100),
+                ..
+            }
+        ));
+        assert!(matches!(
+            parse_runtime_call("terminal_kill", &json!({"terminal_id": "term_1"})).unwrap(),
+            RuntimeCall::TerminalKill { .. }
+        ));
+        assert!(matches!(
+            parse_runtime_call("terminal_snapshot", &json!({"terminal_id": "term_1"})).unwrap(),
+            RuntimeCall::TerminalSnapshot { .. }
+        ));
+    }
+
+    #[test]
     fn rejects_unknown_tool() {
         let err = parse_runtime_call("flowstate_bogus", &json!({})).unwrap_err();
         assert!(err.contains("unknown"));
@@ -563,6 +794,25 @@ mod tests {
     fn all_tool_schemas_are_objects() {
         for tool in capability_tools() {
             assert_eq!(tool.input_schema["type"], "object", "{}", tool.name);
+        }
+    }
+
+    #[test]
+    fn terminal_tools_are_in_mcp_catalog() {
+        let names: std::collections::BTreeSet<_> = capability_tools()
+            .into_iter()
+            .map(|tool| tool.name)
+            .collect();
+        for expected in [
+            "terminal_list",
+            "terminal_open",
+            "terminal_write",
+            "terminal_read",
+            "terminal_await",
+            "terminal_snapshot",
+            "terminal_kill",
+        ] {
+            assert!(names.contains(expected), "missing {expected}");
         }
     }
 

@@ -1310,12 +1310,12 @@ export function revealInFileManager(absolutePath: string): Promise<void> {
 }
 
 // Integrated terminal — PTY control plane. Frontend pairs this
-// with @xterm/xterm on the render side. `openPty` creates a shell
-// child and returns a numeric id; the provided onEvent channel
+// with the Ghostty-backed WASM terminal on the render side. `openPty` creates a shell
+// child and returns the backend terminal id; the provided onEvent channel
 // multiplexes raw byte output and the lifecycle exit notification
 // in source order. All the other helpers take that id as the first
 // arg.
-export type PtyId = number;
+export type PtyId = string;
 
 /** Multiplexed channel payload for a live PTY session. Mirrors
  *  `pty::PtyEvent` on the Rust side (serde-tagged with `kind`). */
@@ -1328,6 +1328,8 @@ export interface OpenPtyOptions {
   rows: number;
   cwd?: string;
   shell?: string;
+  /** Attach to an existing backend terminal (agent `terminal_open`). */
+  terminalId?: string;
   /** Fires for every byte-chunk emitted by the shell. */
   onData: (bytes: number[]) => void;
   /** Fires once when the shell process exits (clean `exit`, signal,
@@ -1349,6 +1351,7 @@ export function openPty(opts: OpenPtyOptions): Promise<PtyId> {
     rows: opts.rows,
     cwd: opts.cwd ?? null,
     shell: opts.shell ?? null,
+    terminalId: opts.terminalId ?? null,
     onEvent: channel,
   });
 }

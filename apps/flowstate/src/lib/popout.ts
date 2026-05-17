@@ -95,6 +95,14 @@ export function popoutThread(sessionId: string): Promise<void> {
   });
 }
 
+/** Open (or focus) a popout window for the given terminal thread. */
+export function popoutTerminalThread(terminalId: string): Promise<void> {
+  return invoke<void>("popout_terminal", {
+    terminalId,
+    alwaysOnTop: readPopoutPinPref(),
+  });
+}
+
 /** Toggle `alwaysOnTop` on the current popout window. Caller is
  *  expected to have checked `isPopoutWindow()` — calling this
  *  from the main window is still safe (the Rust side just flips

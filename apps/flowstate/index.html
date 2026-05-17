@@ -6,10 +6,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>flowstate</title>
     <style>
-      html, body { margin: 0; }
+      html, body { margin: 0; height: 100%; overflow: hidden; }
       html.dark body { background-color: #252525; color: #fbfbfb; }
       html:not(.dark) body { background-color: #ffffff; color: #1a1a1a; }
-      #root { min-height: 100vh; }
+      #root { height: 100%; min-height: 0; overflow: hidden; }
       .splash {
         display: flex;
         align-items: center;

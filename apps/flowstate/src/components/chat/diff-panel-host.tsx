@@ -2,6 +2,7 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 import { PanelDragHandle } from "@/components/ui/panel-drag-handle";
 import { DiffPanel, type DiffStyle } from "./diff-panel";
+import { useDiffRefreshScheduler } from "@/hooks/useDiffRefreshScheduler";
 import { useStreamedGitDiffSummary } from "@/lib/git-diff-stream";
 import type { AggregatedFileDiff } from "@/lib/git-diff-stream";
 
@@ -66,6 +67,17 @@ export interface DiffPanelHostProps {
   onOpenChange: (open: boolean) => void;
   fullscreen: boolean;
   onFullscreenChange: (fullscreen: boolean) => void;
+  /** Fired when the user drags the resize handle so hosts can sync
+   *  layout offsets (e.g. terminal thread panels). */
+  onWidthChange?: (width: number) => void;
+  /** Minimum width reserved for the left side of the split while dragging. */
+  minRemainingWidth?: number;
+  /** Fired when streamed diffs update — for header badges outside
+   *  the panel. */
+  onDiffsChange?: (diffs: AggregatedFileDiff[]) => void;
+  /** Optional footer below the diff body (e.g. terminal-thread review
+   *  comment chips). */
+  footer?: React.ReactNode;
 }
 
 /** Renders the right-docked diff pane (including its resize handle)
@@ -84,6 +96,10 @@ export const DiffPanelHost = React.forwardRef<
     onOpenChange,
     fullscreen,
     onFullscreenChange,
+    onWidthChange,
+    minRemainingWidth,
+    onDiffsChange,
+    footer,
   } = props;
 
   // `diffRefreshTick` bumps to restart the streamed subscription
@@ -110,7 +126,18 @@ export const DiffPanelHost = React.forwardRef<
     setDiffSubscriptionActive(true);
   }, []);
 
+  useDiffRefreshScheduler(refreshDiffs, {
+    enabled: diffSubscriptionActive || open,
+  });
+
   const [diffWidth, setDiffWidth] = React.useState<number>(readInitialDiffWidth);
+  const handleDiffWidthChange = React.useCallback(
+    (width: number) => {
+      setDiffWidth(width);
+      onWidthChange?.(width);
+    },
+    [onWidthChange],
+  );
   const [diffStyle, setDiffStyleState] =
     React.useState<DiffStyle>(readInitialDiffStyle);
   const setDiffStyle = React.useCallback((s: DiffStyle) => {
@@ -128,6 +155,10 @@ export const DiffPanelHost = React.forwardRef<
     diffSubscriptionActive,
   );
   const diffs = diffStream.diffs;
+
+  React.useEffect(() => {
+    onDiffsChange?.(diffs);
+  }, [diffs, onDiffsChange]);
 
   const toggle = React.useCallback(() => {
     if (!open) {
@@ -168,9 +199,10 @@ export const DiffPanelHost = React.forwardRef<
         <PanelDragHandle
           containerRef={containerRef}
           width={diffWidth}
-          onResize={setDiffWidth}
+          onResize={handleDiffWidthChange}
           storageKey={DIFF_WIDTH_KEY}
           minWidth={DIFF_MIN_WIDTH}
+          minRemainingWidth={minRemainingWidth}
           ariaLabel="Resize diff panel"
         />
       )}
@@ -181,18 +213,21 @@ export const DiffPanelHost = React.forwardRef<
         )}
         style={fullscreen ? undefined : { width: diffWidth }}
       >
-        <DiffPanel
-          projectPath={projectPath}
-          sessionId={sessionId}
-          diffs={diffs}
-          refreshKey={diffRefreshTick}
-          streamStatus={diffStream.status}
-          style={diffStyle}
-          onStyleChange={setDiffStyle}
-          onClose={close}
-          isFullscreen={fullscreen}
-          onToggleFullscreen={() => onFullscreenChange(!fullscreen)}
-        />
+        <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
+          <DiffPanel
+            projectPath={projectPath}
+            sessionId={sessionId}
+            diffs={diffs}
+            refreshKey={diffRefreshTick}
+            streamStatus={diffStream.status}
+            style={diffStyle}
+            onStyleChange={setDiffStyle}
+            onClose={close}
+            isFullscreen={fullscreen}
+            onToggleFullscreen={() => onFullscreenChange(!fullscreen)}
+          />
+        </div>
+        {footer}
       </aside>
     </>
   );

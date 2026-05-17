@@ -4,6 +4,7 @@ import {
   addComment,
   type DiffCommentAnchor,
 } from "@/lib/diff-comments-store";
+import { blurIntegratedTerminals } from "@/lib/terminal-focus";
 import { cn } from "@/lib/utils";
 import { CommentPopup } from "./comment-popup";
 
@@ -274,6 +275,7 @@ export function DiffCommentOverlay({
             e.stopPropagation();
           }}
           onClick={() => {
+            blurIntegratedTerminals();
             setActivePopup({
               path: hoverTarget.path,
               line: hoverTarget.line,

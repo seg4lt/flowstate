@@ -9,10 +9,9 @@ import * as React from "react";
 // the dock shows. A folder-less session (no project) gets its own
 // pool under NO_PROJECT_KEY.
 //
-// The store owns tab METADATA only — the live xterm.js instances
-// and their PTYs are owned by the TerminalTab component itself.
-// Background tabs (same project, not the active index) stay
-// mounted but `display:none`, which lets xterm.js's built-in
+// The store owns tab METADATA only — WASM terminals (Ghostty VT + Rust PTY)
+// are mounted by TerminalTab. Background tabs stay mounted but hidden via
+// mounted but `display:none`, which lets the terminal renderer's built-in
 // IntersectionObserver skip painting them. The PTY reader keeps
 // running on the Rust side regardless, so a long `cargo build`
 // doesn't freeze when the user switches to a sibling tab.
@@ -24,6 +23,13 @@ import * as React from "react";
 
 export const NO_PROJECT_KEY = "__none__";
 
+/** Per-tab notification state surfaced in the sidebar.
+ *  - "loading": terminal reported progress / still starting.
+ *  - "unread":  PTY data arrived while the tab was hidden — "Needs Review".
+ *  - "done":    The shell process exited.
+ *  - null:      Idle / no notification to show. */
+export type TerminalNotification = "loading" | "unread" | "done" | null;
+
 export interface TerminalTab {
   /** Stable local id for React keys and store lookups. */
   id: string;
@@ -32,6 +38,33 @@ export interface TerminalTab {
   /** Display title — starts from cwd basename, shell may overwrite
    *  via OSC 2 (TerminalTab dispatches `set_tab_title` on change). */
   title: string;
+  /** Sidebar notification badge state. */
+  notification: TerminalNotification;
+}
+
+/** A full-screen terminal that occupies the main content area like a
+ *  chat thread. Distinct from dock `TerminalTab` entries — these get
+ *  their own `/terminal/$id` route, appear in the sidebar alongside
+ *  threads, and are closed by the user (not pruned by project). */
+export interface TerminalThread {
+  id: string;
+  /** Project this terminal was opened in, or NO_PROJECT_KEY for General. */
+  projectKey: string;
+  /** Working directory the shell was started in. */
+  cwd: string;
+  /** Display title shown in the sidebar. */
+  title: string;
+  /** True after the user explicitly renames the terminal. Shell OSC
+   *  title updates should not overwrite that manual label. */
+  titleLocked: boolean;
+  /** Sidebar notification badge state. */
+  notification: TerminalNotification;
+  /** Chat session this terminal destructively replaced, if any. */
+  replacedSessionId?: string;
+  /** Captured sidebar sort order from the replaced chat row. */
+  sortOrder?: number | null;
+  /** Set when an agent opened this terminal via `terminal_open`. */
+  agentSessionId?: string;
 }
 
 interface ProjectTerminalState {
@@ -55,6 +88,8 @@ interface TerminalState {
   dockOpenBySession: Map<string, boolean>;
   dockHeight: number;
   projects: Map<string, ProjectTerminalState>;
+  /** Full-screen terminal threads — each has its own route. */
+  terminalThreads: TerminalThread[];
 }
 
 type TerminalAction =
@@ -65,14 +100,67 @@ type TerminalAction =
   | { type: "close_tab"; projectKey: string; tabId: string }
   | { type: "set_active_tab"; projectKey: string; tabId: string }
   | { type: "set_tab_title"; projectKey: string; tabId: string; title: string }
+  | { type: "set_tab_notification"; projectKey: string; tabId: string; notification: TerminalNotification }
   | { type: "prune_projects"; keep: Set<string> }
-  | { type: "prune_sessions"; keep: Set<string> };
+  | { type: "prune_sessions"; keep: Set<string> }
+  | { type: "open_terminal_thread"; id: string; projectKey: string; cwd: string; title: string; replacedSessionId?: string; sortOrder?: number | null; agentSessionId?: string }
+  | { type: "close_terminal_thread"; id: string }
+  | { type: "set_terminal_thread_title"; id: string; title: string }
+  | { type: "rename_terminal_thread"; id: string; title: string }
+  | { type: "set_terminal_thread_notification"; id: string; notification: TerminalNotification };
 
 const DOCK_OPEN_KEY = "flowstate:terminal-dock-open";
 const DOCK_HEIGHT_KEY = "flowstate:terminal-dock-height";
+const TERMINAL_THREADS_KEY = "flowstate:terminal-threads";
 const DOCK_DEFAULT_HEIGHT = 320;
 const DOCK_MIN_HEIGHT = 120;
 const DOCK_MAX_HEIGHT = 900;
+
+function readTerminalThreads(): TerminalThread[] {
+  try {
+    const raw = window.localStorage.getItem(TERMINAL_THREADS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((item): TerminalThread[] => {
+      if (
+        !item ||
+        typeof item.id !== "string" ||
+        typeof item.projectKey !== "string" ||
+        typeof item.cwd !== "string"
+      ) {
+        return [];
+      }
+      return [
+        {
+          id: item.id,
+          projectKey: item.projectKey,
+          cwd: item.cwd,
+          title: typeof item.title === "string" && item.title.trim()
+            ? item.title
+            : basename(item.cwd) || "Terminal",
+          titleLocked: item.titleLocked === true,
+          // A restored terminal starts a fresh PTY when TerminalTab mounts.
+          notification: null,
+          replacedSessionId:
+            typeof item.replacedSessionId === "string"
+              ? item.replacedSessionId
+              : undefined,
+          sortOrder:
+            typeof item.sortOrder === "number" || item.sortOrder === null
+              ? item.sortOrder
+              : undefined,
+          agentSessionId:
+            typeof item.agentSessionId === "string"
+              ? item.agentSessionId
+              : undefined,
+        },
+      ];
+    });
+  } catch {
+    return [];
+  }
+}
 
 function readInitial(): TerminalState {
   // Persisting `defaultDockOpen` is safe: TerminalDock's auto-spawn
@@ -102,6 +190,7 @@ function readInitial(): TerminalState {
     dockOpenBySession: new Map(),
     dockHeight,
     projects: new Map(),
+    terminalThreads: readTerminalThreads(),
   };
 }
 
@@ -185,6 +274,7 @@ function terminalReducer(
         id: crypto.randomUUID(),
         cwd: action.cwd,
         title,
+        notification: null,
       };
       projects.set(action.projectKey, {
         tabs: [...current.tabs, newTab],
@@ -232,6 +322,18 @@ function terminalReducer(
       if (idx === -1 || idx === current.activeTabIndex) return state;
       const projects = new Map(state.projects);
       projects.set(action.projectKey, { ...current, activeTabIndex: idx });
+      return { ...state, projects };
+    }
+    case "set_tab_notification": {
+      const current = state.projects.get(action.projectKey);
+      if (!current) return state;
+      const idx = current.tabs.findIndex((t) => t.id === action.tabId);
+      if (idx === -1) return state;
+      if (current.tabs[idx].notification === action.notification) return state;
+      const tabs = current.tabs.slice();
+      tabs[idx] = { ...tabs[idx], notification: action.notification };
+      const projects = new Map(state.projects);
+      projects.set(action.projectKey, { ...current, tabs });
       return { ...state, projects };
     }
     case "set_tab_title": {
@@ -285,6 +387,54 @@ function terminalReducer(
       }
       return { ...state, dockOpenBySession };
     }
+    case "open_terminal_thread": {
+      if (state.terminalThreads.some((t) => t.id === action.id)) {
+        return state;
+      }
+      const thread: TerminalThread = {
+        id: action.id,
+        projectKey: action.projectKey,
+        cwd: action.cwd,
+        title: action.title,
+        titleLocked: false,
+        notification: null,
+        replacedSessionId: action.replacedSessionId,
+        sortOrder: action.sortOrder,
+        agentSessionId: action.agentSessionId,
+      };
+      return { ...state, terminalThreads: [...state.terminalThreads, thread] };
+    }
+    case "close_terminal_thread":
+      return {
+        ...state,
+        terminalThreads: state.terminalThreads.filter((t) => t.id !== action.id),
+      };
+    case "set_terminal_thread_title":
+      return {
+        ...state,
+        terminalThreads: state.terminalThreads.map((t) =>
+          t.id === action.id && !t.titleLocked
+            ? { ...t, title: action.title }
+            : t,
+        ),
+      };
+    case "rename_terminal_thread": {
+      const title = action.title.trim();
+      if (!title) return state;
+      return {
+        ...state,
+        terminalThreads: state.terminalThreads.map((t) =>
+          t.id === action.id ? { ...t, title, titleLocked: true } : t,
+        ),
+      };
+    }
+    case "set_terminal_thread_notification":
+      return {
+        ...state,
+        terminalThreads: state.terminalThreads.map((t) =>
+          t.id === action.id ? { ...t, notification: action.notification } : t,
+        ),
+      };
     default:
       return state;
   }
@@ -322,6 +472,39 @@ export function TerminalProvider({ children }: { children: React.ReactNode }) {
       // ignore
     }
   }, [state.dockHeight]);
+
+  React.useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        TERMINAL_THREADS_KEY,
+        JSON.stringify(
+          state.terminalThreads.map(
+            ({
+              id,
+              projectKey,
+              cwd,
+              title,
+              titleLocked,
+              replacedSessionId,
+              sortOrder,
+              agentSessionId,
+            }) => ({
+              id,
+              projectKey,
+              cwd,
+              title,
+              titleLocked,
+              replacedSessionId,
+              sortOrder,
+              agentSessionId,
+            }),
+          ),
+        ),
+      );
+    } catch {
+      // ignore
+    }
+  }, [state.terminalThreads]);
 
   const value = React.useMemo(() => ({ state, dispatch }), [state]);
   return (

@@ -28,6 +28,13 @@ fn main() {
                 }
                 return;
             }
+            "mcp-setup" | "mcp_setup" => {
+                if let Err(err) = zenui_provider_api::mcp_setup::run_from_argv() {
+                    eprintln!("flowstate mcp-setup: {err}");
+                    std::process::exit(1);
+                }
+                return;
+            }
             "daemon" => {
                 // Historical subcommand. The daemon code used to run
                 // in a separate process behind `flowstate daemon
@@ -52,6 +59,7 @@ fn main() {
                      Usage:\n\
                        flowstate                 Launch the UI\n\
                        flowstate mcp-server ...  Run the cross-provider MCP stdio server\n\
+                       flowstate mcp-setup ...   Register Flowstate MCP in CLI config files\n\
                      \n\
                      `flowstate <subcommand> --help` for subcommand flags."
                 );

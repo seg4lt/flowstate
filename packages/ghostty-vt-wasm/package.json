@@ -1,0 +1,12 @@
+{
+  "name": "@flowstate/ghostty-vt-wasm",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Rebuild @wterm/ghostty WASM (maintainers only)",
+  "scripts": {
+    "rebuild-wasm": "bash scripts/rebuild-wasm.sh"
+  },
+  "devDependencies": {
+    "@wterm/ghostty": "0.3.0"
+  }
+}

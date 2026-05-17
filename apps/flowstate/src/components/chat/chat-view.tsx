@@ -30,6 +30,7 @@ import {
   broadcastPermissionModeChanged,
   broadcastQuestionConsumed,
 } from "@/lib/cross-window-sync";
+import { useDiffRefreshScheduler } from "@/hooks/useDiffRefreshScheduler";
 import { useSessionStreamSubscription } from "@/hooks/useSessionStreamSubscription";
 import {
   gitBranchQueryOptions,
@@ -116,6 +117,9 @@ const sessionContextOpen = new Map<string, boolean>();
 // enough that a user who just clicked Allow doesn't sit for a minute
 // wondering if anything is happening.
 const STUCK_TIMEOUT_MS = 45_000;
+
+/** Cap for the overlay footer (queue stack, prompts, composer). */
+const CHAT_FOOTER_MAX_HEIGHT_PX = 300;
 
 // Diff-panel sizing. Clamped so neither the chat column nor the diff
 // pane can collapse to nothing when the user drags the handle.
@@ -587,6 +591,26 @@ export function ChatView({ sessionId }: { sessionId: string }) {
   // can re-read the exchange from the top. See MessageListHandle in
   // ./messages/message-list.tsx.
   const messageListRef = React.useRef<MessageListHandle>(null);
+  const chatFooterRef = React.useRef<HTMLDivElement>(null);
+  const [chatFooterInset, setChatFooterInset] = React.useState(140);
+  React.useEffect(() => {
+    const el = chatFooterRef.current;
+    if (!el) return;
+    let debounce: ReturnType<typeof setTimeout> | null = null;
+    const measure = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      if (h <= 0) return;
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(() => setChatFooterInset(h), 32);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      if (debounce) clearTimeout(debounce);
+    };
+  }, [sessionId]);
   // Most-recent user-role input — drives the sticky header above the
   // message list. Prefers the optimistic `pendingInput` while a send
   // is in flight so the sticky updates the instant the user hits send
@@ -845,6 +869,10 @@ export function ChatView({ sessionId }: { sessionId: string }) {
       /* storage may be unavailable */
     }
     return CODE_VIEW_DEFAULT_WIDTH;
+  });
+
+  useDiffRefreshScheduler(refreshDiffs, {
+    enabled: diffSubscriptionActive || diffOpen,
   });
 
   // Single toggle handler for the diff pane, shared by the header
@@ -1949,14 +1977,19 @@ export function ChatView({ sessionId }: { sessionId: string }) {
         </div>
       </header>
 
-      {/* Horizontal split: chat column on the left, optional diff pane
-          on the right. min-w-0 on the outer row lets the left column
-          shrink below its content's intrinsic width so wide messages
-          or code blocks don't push the diff pane off-screen. */}
-      <div
-        ref={splitContainerRef}
-        className="flex min-h-0 min-w-0 flex-1 overflow-hidden"
-      >
+      {/* Transcript + side panels sit in a fixed-height region above the
+          footer slot. Composer / working bar / prompts overlay the
+          bottom without participating in flex — so queue-send shrink
+          and working-indicator ticks cannot resize Virtuoso. */}
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        <div
+          className="absolute inset-x-0 top-0 overflow-hidden"
+          style={{ bottom: chatFooterInset }}
+        >
+          <div
+            ref={splitContainerRef}
+            className="flex h-full min-h-0 min-w-0 overflow-hidden"
+          >
         <div
           className={cn(
             // `min-h-0` is required so this column honours the
@@ -2000,6 +2033,8 @@ export function ChatView({ sessionId }: { sessionId: string }) {
               loading={loading}
               pendingInput={pendingInput}
               userSendTick={userSendTick}
+              chatFooterInsetPx={chatFooterInset}
+              isRunning={isRunning}
               hiddenOlderCount={hiddenOlderCount}
               loadingOlder={loadingOlder}
               onLoadOlder={handleLoadOlder}
@@ -2017,16 +2052,6 @@ export function ChatView({ sessionId }: { sessionId: string }) {
               }
             />
           </SessionProvider>
-
-          {isRunning && session && runningTurn && (
-            <WorkingIndicator
-              turnStartedAt={new Date(runningTurn.createdAt).getTime()}
-              lastEventAt={lastEventAt}
-              tone={toneForMode(permissionMode)}
-              phase={turnPhase}
-              onInterrupt={handleInterrupt}
-            />
-          )}
 
           {isRunning && retryState && <ApiRetryBanner state={retryState} />}
 
@@ -2181,16 +2206,16 @@ export function ChatView({ sessionId }: { sessionId: string }) {
             </aside>
           </>
         )}
-      </div>
-      {/* Per-session prompts + composer — pulled out of the chat
-          column so they stay visible regardless of which panel is
-          taking horizontal space (half-split diff / context) or
-          which one has gone fullscreen (chat column hidden). The
-          previous arrangement parented them inside the chat column,
-          which meant any layout state that hid or shrunk that column
-          could swallow the prompts and leave the daemon blocked
-          waiting for an answer the user couldn't see. /code routes
-          are handled by <RoutePromptOverlay /> in the root layout. */}
+          </div>
+        </div>
+        {/* Footer stack: prompts, working bar, composer. Scrolls inside
+            the reserved slot when the queue is tall; never steals height
+            from the transcript pane above. */}
+        <div
+          ref={chatFooterRef}
+          className="absolute inset-x-0 bottom-0 z-20 flex flex-col overflow-y-auto border-t border-border/50 bg-background"
+          style={{ maxHeight: CHAT_FOOTER_MAX_HEIGHT_PX }}
+        >
       {pendingQuestion && (
         <QuestionPrompt
           questions={pendingQuestion.questions}
@@ -2228,6 +2253,15 @@ export function ChatView({ sessionId }: { sessionId: string }) {
           history. Recreate the worktree to keep working on it.
         </div>
       )}
+      {isRunning && session && runningTurn && (
+        <WorkingIndicator
+          turnStartedAt={new Date(runningTurn.createdAt).getTime()}
+          lastEventAt={lastEventAt}
+          tone={toneForMode(permissionMode)}
+          phase={turnPhase}
+          onInterrupt={handleInterrupt}
+        />
+      )}
       <ChatInput
         // Remount the composer on every thread switch so its
         // internal state (pendingSend queue flag, slash-command
@@ -2255,6 +2289,8 @@ export function ChatView({ sessionId }: { sessionId: string }) {
         projectPath={projectPath}
         sessionId={sessionId}
       />
+        </div>
+      </div>
       {persistedLightboxRef && (
         <ImageLightbox
           source={{ kind: "persisted", ref: persistedLightboxRef }}

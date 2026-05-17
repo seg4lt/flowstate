@@ -100,16 +100,33 @@ fn bundled_flow_binary() -> Result<PathBuf, String> {
     let dir = exe
         .parent()
         .ok_or_else(|| "current_exe has no parent dir".to_string())?;
-    let candidate = dir.join(FLOW_BINARY_NAME);
-    if !candidate.exists() {
-        return Err(format!(
-            "bundled flow binary not found at {} \
-             (the desktop app bundle is missing the CLI — \
-              this is a packaging bug, please report it)",
-            candidate.display()
-        ));
+
+    // Release / CI bundle: `flow` sits next to `flowstate` under
+    // Contents/MacOS (macOS) or the install dir (Windows).
+    let bundled = dir.join(FLOW_BINARY_NAME);
+    if bundled.is_file() {
+        return Ok(bundled);
     }
-    Ok(candidate)
+
+    // Dev layout: `target/{debug,release}/flow` is a sibling of
+    // `flowstate` when running `cargo run` / `tauri dev` without a
+    // repackaged .app. Lets Settings → Install CLI work before the
+    // next full bundle.
+    if let Some(target_dir) = dir.parent() {
+        for profile in ["debug", "release"] {
+            let sibling = target_dir.join(profile).join(FLOW_BINARY_NAME);
+            if sibling.is_file() {
+                return Ok(sibling);
+            }
+        }
+    }
+
+    Err(format!(
+        "bundled flow binary not found at {} \
+         (rebuild the app so `flow` is included, or from the repo run \
+         `cargo build -p flow` then try Install again)",
+        bundled.display()
+    ))
 }
 
 #[cfg(unix)]

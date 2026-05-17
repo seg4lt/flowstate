@@ -1,4 +1,7 @@
 import * as React from "react";
+import {
+  blurIntegratedTerminals,
+} from "@/lib/terminal-focus";
 
 // Shared comment-popup body. Rendered by:
 //  - `DiffCommentOverlay` (absolute-positioned over a @pierre/diffs
@@ -34,7 +37,12 @@ export function CommentPopup({
   const rootRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
+    blurIntegratedTerminals();
+    document.body.dataset.reviewCommentOpen = "1";
     taRef.current?.focus();
+    return () => {
+      delete document.body.dataset.reviewCommentOpen;
+    };
   }, []);
 
   // Outside-click: cancel. Uses mousedown so a click that starts

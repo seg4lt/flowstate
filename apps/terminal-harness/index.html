@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ghostty / wterm scroll harness</title>
+  </head>
+  <body>
+    <header class="toolbar">
+      <strong>Ghostty scroll harness</strong>
+      <span class="hint">Chrome only — no Tauri. Open DevTools → test scroll with trackpad.</span>
+      <button type="button" id="btn-fill">Fill 120 lines</button>
+      <button type="button" id="btn-bottom">Scroll to bottom</button>
+      <button type="button" id="btn-top">Scroll to top</button>
+    </header>
+    <pre id="metrics" data-testid="scroll-metrics">loading Ghostty WASM…</pre>
+    <div id="panel" class="panel">
+      <div id="host" data-testid="terminal-host" class="flowstate-terminal wterm theme-flowstate-dark"></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

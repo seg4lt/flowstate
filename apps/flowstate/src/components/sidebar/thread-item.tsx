@@ -244,7 +244,12 @@ export function ThreadItem({
                   <GitBranch className="h-3 w-3" />
                 </span>
               </TooltipTrigger>
-              <TooltipContent side="right" className="max-w-sm">
+              <TooltipContent
+                side="right"
+                align="center"
+                sideOffset={4}
+                className="z-[1000] w-80 max-w-[min(24rem,calc(100vw-1rem))]"
+              >
                 {/* Radix Tooltip content is hoverable by default
                  *  (TooltipProvider.disableHoverableContent is false),
                  *  so the nested copy button actually survives the
@@ -363,7 +368,7 @@ export function ThreadItem({
  * stopPropagation on pointer + click keeps the surrounding thread row
  * from firing its navigation handler when the user clicks Copy.
  */
-function CopyBranchButton({ branch }: { branch: string }) {
+export function CopyBranchButton({ branch }: { branch: string }) {
   const [copied, setCopied] = React.useState(false);
   const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   React.useEffect(() => {

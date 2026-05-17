@@ -18,6 +18,7 @@ dev:
 # works without TAURI_SIGNING_PRIVATE_KEY — handy for one-off local
 # `.app` / `.exe` runs that won't ever be auto-updated.
 local-build:
+    cd {{tauri_dir}} && STAGE_FLOW_PROFILE=release node scripts/stage-flow-cli.mjs
     cd {{tauri_dir}} && pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
 # Cross-compile the full Rust workspace + frontend for Windows from

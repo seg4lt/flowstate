@@ -324,15 +324,8 @@ export const SHORTCUTS: Shortcut[] = [
     defaultBinding: "mod+p",
     group: "Navigation",
     fireInTextInputs: true,
-    run: (ctx) => {
-      if (!ctx.activeSessionId) {
-        ctx.notify?.("Open a thread first to search its project files");
-        return;
-      }
-      // Open the embedded code-view panel inside the active chat
-      // (split layout) instead of navigating to the standalone
-      // /code route. ChatView's listener opens the panel + sets
-      // search mode + focuses the input.
+    run: () => {
+      // ChatView and TerminalView each listen and no-op when not mounted.
       window.dispatchEvent(
         new CustomEvent(OPEN_CODE_VIEW_EVENT, { detail: { mode: "files" } }),
       );
@@ -344,11 +337,7 @@ export const SHORTCUTS: Shortcut[] = [
     defaultBinding: "mod+shift+f",
     group: "Navigation",
     fireInTextInputs: true,
-    run: (ctx) => {
-      if (!ctx.activeSessionId) {
-        ctx.notify?.("Open a thread first to search its project contents");
-        return;
-      }
+    run: () => {
       window.dispatchEvent(
         new CustomEvent(OPEN_CODE_VIEW_EVENT, {
           detail: { mode: "content" },

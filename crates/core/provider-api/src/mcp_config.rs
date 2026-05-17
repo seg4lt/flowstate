@@ -98,6 +98,21 @@ pub struct McpConfigFile {
     pub mcp_servers: std::collections::BTreeMap<String, McpServerConfig>,
 }
 
+/// Stable terminal MCP entry: `command mcp-server` with only
+/// `FLOWSTATE_SESSION_ID` in env. The subprocess reads
+/// `daemon.handshake` at startup for the current loopback port.
+pub fn flowstate_mcp_proxy_entry(command: &std::path::Path, session_id: &str) -> McpServerConfig {
+    let mut env = std::collections::BTreeMap::new();
+    env.insert("FLOWSTATE_SESSION_ID".to_string(), session_id.to_string());
+    McpServerConfig {
+        transport: "stdio".to_string(),
+        command: Some(command.to_string_lossy().into_owned()),
+        args: vec!["mcp-server".to_string()],
+        env: Some(env),
+        url: None,
+    }
+}
+
 /// Build the `flowstate`-scoped MCP server entry from a live
 /// [`OrchestrationIpcInfo`]. Call sites pass it through
 /// [`write_mcp_config_file`] or embed into their native config shape

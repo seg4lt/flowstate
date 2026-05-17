@@ -1,9 +1,9 @@
 //! `flow` — the Flowstate command-line companion.
 //!
-//! Single command:
-//!
 //! ```text
-//! flow [PATH]
+//! flow [PATH]              Open a thread on PATH in the running app
+//! flow mcp-setup [FLAGS]   Register Flowstate MCP in agent CLI configs
+//! flow mcp-server          MCP stdio proxy (reads daemon.handshake for port)
 //! ```
 //!
 //! Resolves `PATH` (default `.`) to an absolute path, locates the
@@ -25,8 +25,8 @@
 //!
 //! The desktop app writes `<app_data_dir>/daemon.handshake` on
 //! every launch (see `apps/flowstate/src-tauri/src/loopback_http.rs`).
-//! It contains `{ base_url, pid, schema_version, build_sha }`. We
-//! resolve `app_data_dir` cross-platform to match Tauri's own
+//! It contains `{ base_url, pid, executable_path, schema_version, build_sha }`.
+//! We resolve `app_data_dir` cross-platform to match Tauri's own
 //! `app_data_dir()`:
 //!
 //! - macOS:   `~/Library/Application Support/com.seg4lt.flowstate/`
@@ -80,25 +80,47 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<()> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--help" || a == "-h") {
+    let mut args = std::env::args().skip(1).peekable();
+    if args.peek().is_some_and(|a| a == "--help" || a == "-h") {
         print_help();
         return Ok(());
     }
-    if args.iter().any(|a| a == "--version" || a == "-V") {
+    if args.peek().is_some_and(|a| a == "--version" || a == "-V") {
         println!("flow {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
-    if args.len() > 1 {
-        bail!("expected at most one path argument; got {}", args.len());
-    }
-    let raw_path = args.first().map(String::as_str).unwrap_or(".");
 
+    let Some(sub) = args.next() else {
+        return open_project_command(".");
+    };
+
+    match sub.as_str() {
+        "mcp-setup" | "mcp_setup" => {
+            zenui_provider_api::mcp_setup::run_from_flow_cli()
+                .map_err(|e| anyhow!(e))?;
+            Ok(())
+        }
+        "mcp-server" | "mcp_server" => {
+            flowstate_mcp_server::run_blocking()
+                .map_err(|e| anyhow!("mcp-server: {e:#}"))?;
+            Ok(())
+        }
+        "help" => {
+            print_help();
+            Ok(())
+        }
+        flag if flag.starts_with('-') => {
+            bail!("unknown flag: {flag} (try `flow --help`)");
+        }
+        path => open_project_command(path),
+    }
+}
+
+fn open_project_command(raw_path: &str) -> Result<()> {
     let path = resolve_dir(raw_path)
         .with_context(|| format!("resolving path '{raw_path}'"))?;
 
-    let handshake_path = handshake_file_path()
-        .context("locating Flowstate handshake file")?;
+    let handshake_path = handshake_file_path().context("locating Flowstate handshake file")?;
     let handshake = read_handshake(&handshake_path)?;
 
     if !pid_alive(handshake.pid) {
@@ -118,17 +140,20 @@ fn run() -> Result<()> {
 fn print_help() {
     let bin = env!("CARGO_PKG_NAME");
     println!(
-        "{bin} {ver} — open a Flowstate thread on a project directory\n\
+        "{bin} {ver} — Flowstate command-line companion\n\
          \n\
          USAGE:\n    \
-         {bin} [PATH]\n\
+         {bin} [PATH]\n    \
+         {bin} mcp-setup [--dry-run] [--remove]\n\
+         {bin} mcp-server\n\
          \n\
-         ARGS:\n    \
-         PATH    Project directory (default: current directory)\n\
+         COMMANDS:\n    \
+         [PATH]              Open a thread on PATH (default: .)\n    \
+         mcp-setup           Register Flowstate MCP in Claude/Codex/Copilot/OpenCode/Cursor configs\n\
+         mcp-server          MCP stdio proxy (used by agent configs; reads live port)\n\
          \n\
-         The Flowstate desktop app must be running. The CLI sends the\n\
-         absolute path to the app, which adds it to the project list\n\
-         (if missing) and opens a new thread using your saved defaults.",
+         The Flowstate desktop app must be running.\n\
+         Install this CLI from Flowstate Settings → Install CLI if `flow` is not found.",
         bin = bin,
         ver = env!("CARGO_PKG_VERSION"),
     );
@@ -247,7 +272,11 @@ fn open_project(base_url: &str, path: &Path) -> Result<()> {
             let msg = r.into_string().unwrap_or_default();
             bail!(
                 "Flowstate rejected the open-project request (HTTP {code}){}",
-                if msg.is_empty() { String::new() } else { format!(": {msg}") }
+                if msg.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {msg}")
+                }
             )
         }
         Err(ureq::Error::Transport(t)) => {

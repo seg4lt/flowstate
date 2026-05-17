@@ -50,6 +50,12 @@ interface MessageListProps {
    *  instead of a blank pane. Optional — old/empty threads have no
    *  preview, in which case the loader falls back to the spinner. */
   coldPreview?: string | null;
+  /** Live height of the overlay footer (composer + working bar). When
+   *  it changes, re-pin to the latest message if the user is at bottom. */
+  chatFooterInsetPx?: number;
+  /** Daemon session is `running` — keep the latest turn pinned while
+   *  the user is at bottom as blocks measure in (post-settle streaming). */
+  isRunning?: boolean;
 }
 
 export const PENDING_KEY = "__pending__";
@@ -60,6 +66,7 @@ export const PENDING_KEY = "__pending__";
  *  row and lives inside MessageList's `displayItems` memo). */
 export interface MessageListHandle {
   scrollToTurn: (turnId: string) => void;
+  scrollToLatest: () => void;
 }
 const EMPTY_BLOCKS: ContentBlock[] = [];
 
@@ -149,11 +156,18 @@ export const MessageList = React.forwardRef<MessageListHandle, MessageListProps>
       providerKind,
       sessionModel,
       coldPreview,
+      chatFooterInsetPx = 0,
+      isRunning = false,
     },
     ref,
   ) {
   const virtuosoRef = React.useRef<VirtuosoHandle>(null);
   const [atBottom, setAtBottom] = React.useState(true);
+  const atBottomRef = React.useRef(true);
+  const handleAtBottomChange = React.useCallback((next: boolean) => {
+    atBottomRef.current = next;
+    setAtBottom(next);
+  }, []);
   // `suppressJump` hides the "Jump to latest" affordance while a user-
   // initiated scroll-to-bottom is in flight. Without this, Virtuoso's
   // `atBottomStateChange` fires `false` the moment the list grows past
@@ -228,6 +242,10 @@ export const MessageList = React.forwardRef<MessageListHandle, MessageListProps>
   //     dumping users at the top.
   const scrollToLatest = React.useCallback(() => {
     if (displayItems.length === 0) return;
+    // Keep followOutput engaged after a user send so a sibling layout
+    // change (composer shrink, pending row mount) does not briefly flip
+    // atBottom and make the list jitter against live streaming.
+    setAtBottom(true);
     setSuppressJump(true);
     if (suppressTimerRef.current) clearTimeout(suppressTimerRef.current);
     suppressTimerRef.current = setTimeout(() => setSuppressJump(false), 400);
@@ -267,9 +285,22 @@ export const MessageList = React.forwardRef<MessageListHandle, MessageListProps>
           behavior: "auto",
         });
       },
+      scrollToLatest,
     }),
-    [displayItems],
+    [displayItems, scrollToLatest],
   );
+
+  const lastFooterInsetRef = React.useRef(chatFooterInsetPx);
+  React.useEffect(() => {
+    if (chatFooterInsetPx <= 0) return;
+    if (lastFooterInsetRef.current === chatFooterInsetPx) return;
+    lastFooterInsetRef.current = chatFooterInsetPx;
+    if (!atBottomRef.current) return;
+    const id = requestAnimationFrame(() => {
+      scrollToLatest();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [chatFooterInsetPx, scrollToLatest]);
 
   // Force a scroll to the latest message every time the user dispatches
   // a new message. Unlike Virtuoso's `followOutput`, this fires even
@@ -448,7 +479,7 @@ export const MessageList = React.forwardRef<MessageListHandle, MessageListProps>
           )}
           followOutput={(isAtBottom) => (isAtBottom ? "auto" : false)}
           atBottomThreshold={120}
-          atBottomStateChange={setAtBottom}
+          atBottomStateChange={handleAtBottomChange}
           // `align: "end"` is what actually pins the latest item to the
           // BOTTOM of the viewport. The bare-number form
           // (`initialTopMostItemIndex={length-1}`) defaults to
@@ -492,24 +523,32 @@ export const MessageList = React.forwardRef<MessageListHandle, MessageListProps>
           // expecting to be at the bottom on thread click) and mid-
           // measurement state toggles can re-trigger renders.
           totalListHeightChanged={() => {
-            if (!settlingRef.current) return;
-            if (
-              Date.now() - initialMountTsRef.current >
-              SETTLE_HARD_CEILING_MS
-            ) {
-              settlingRef.current = false;
-              if (settleTimerRef.current) {
-                clearTimeout(settleTimerRef.current);
-                settleTimerRef.current = null;
+            const pinLatest = () => {
+              virtuosoRef.current?.scrollToIndex({
+                index: "LAST",
+                align: "end",
+                behavior: "auto",
+              });
+            };
+            if (settlingRef.current) {
+              if (
+                Date.now() - initialMountTsRef.current >
+                SETTLE_HARD_CEILING_MS
+              ) {
+                settlingRef.current = false;
+                if (settleTimerRef.current) {
+                  clearTimeout(settleTimerRef.current);
+                  settleTimerRef.current = null;
+                }
+                return;
               }
+              pinLatest();
+              bumpSettle();
               return;
             }
-            virtuosoRef.current?.scrollToIndex({
-              index: "LAST",
-              align: "end",
-              behavior: "auto",
-            });
-            bumpSettle();
+            if (isRunning && atBottomRef.current) {
+              pinLatest();
+            }
           }}
         />
       )}

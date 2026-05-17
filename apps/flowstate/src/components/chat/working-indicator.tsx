@@ -87,7 +87,7 @@ function WorkingIndicatorInner({
   const phaseText = phaseLabel(phase);
 
   return (
-    <div className="flex shrink-0 items-center gap-2 border-t border-border/60 bg-muted/30 px-4 py-1.5 text-xs text-muted-foreground">
+    <div className="flex shrink-0 flex-nowrap items-center gap-2 overflow-hidden border-t border-border/60 bg-muted/30 px-4 py-1.5 text-xs text-muted-foreground">
       <BrailleSpinner tone={tone} className="text-sm" label="Working" />
       <span>
         Working<span className="animate-pulse">…</span>{" "}

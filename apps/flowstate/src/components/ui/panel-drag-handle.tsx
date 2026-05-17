@@ -22,6 +22,7 @@ export interface PanelDragHandleProps {
   onResize: (w: number) => void;
   storageKey: string;
   minWidth: number;
+  minRemainingWidth?: number;
   ariaLabel: string;
 }
 
@@ -31,6 +32,7 @@ export function PanelDragHandle({
   onResize,
   storageKey,
   minWidth,
+  minRemainingWidth = CHAT_MIN_WIDTH,
   ariaLabel,
 }: PanelDragHandleProps) {
   const draggingRef = React.useRef(false);
@@ -46,7 +48,7 @@ export function PanelDragHandle({
       const rect = containerRef.current.getBoundingClientRect();
       const maxWidth = Math.max(
         minWidth,
-        Math.floor(rect.width - CHAT_MIN_WIDTH),
+        Math.floor(rect.width - minRemainingWidth),
       );
       const next = Math.max(
         minWidth,
@@ -75,7 +77,7 @@ export function PanelDragHandle({
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
     };
-  }, [containerRef, onResize, storageKey, minWidth]);
+  }, [containerRef, onResize, storageKey, minWidth, minRemainingWidth]);
 
   return (
     <div

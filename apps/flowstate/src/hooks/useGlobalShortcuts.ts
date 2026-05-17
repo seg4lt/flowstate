@@ -16,6 +16,7 @@ import {
   type ShortcutCtx,
 } from "@/lib/keyboard";
 import type { ProviderKind, SessionSummary } from "@/lib/types";
+import { isTerminalFocused } from "@/lib/terminal-focus";
 
 // Single global keydown listener that walks the SHORTCUTS registry
 // and runs the first matching entry. Mounted exactly once in
@@ -135,6 +136,12 @@ export function useGlobalShortcuts(params: {
   React.useEffect(() => {
     const inPopout = isPopoutWindow();
     function onKeyDown(e: KeyboardEvent) {
+      // Let the integrated terminal handle typing, arrows, and copy/paste.
+      // VS Code-style: Cmd/Ctrl chords are app chrome; unmodified keys stay
+      // in the PTY. Paste (⌘V) is handled in capture phase by
+      // bindTerminalPaste before this listener runs.
+      if (isTerminalFocused() && !(e.metaKey || e.ctrlKey)) return;
+
       // First match wins. The registry is small so a linear scan per
       // keydown is fine — no need for a key-indexed map.
       for (const { shortcut, chord } of resolved) {

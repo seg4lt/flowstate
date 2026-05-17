@@ -17,6 +17,8 @@ anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 dirs.workspace = true
+zenui-provider-api = { path = "../core/provider-api" }
+flowstate-mcp-server = { path = "../core/mcp-server" }
 # Tiny synchronous HTTP client. We make exactly one POST to the
 # loopback handshake URL — no async runtime, no tokio, no rustls.
 # Keeps the binary small (~1.5 MB stripped on macOS) and the

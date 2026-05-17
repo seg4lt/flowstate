@@ -1,3 +1,4 @@
+import { listen } from "@tauri-apps/api/event";
 import * as React from "react";
 
 // ---------------------------------------------------------------------------
@@ -21,8 +22,8 @@ interface ThemeContextValue {
 // ---------------------------------------------------------------------------
 
 const THEME_KEY = "flowstate:theme";
-const DEFAULT_THEME: ThemePreference = "dark";
-const MQL = "(prefers-color-scheme: dark)";
+const DEFAULT_THEME: ThemePreference = "system";
+const LIGHT_MQL = "(prefers-color-scheme: light)";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -37,12 +38,7 @@ function readStoredPreference(): ThemePreference {
 
 function getSystemTheme(): ResolvedTheme {
   if (typeof window === "undefined") return "dark";
-  return window.matchMedia(MQL).matches ? "dark" : "light";
-}
-
-function resolve(pref: ThemePreference): ResolvedTheme {
-  if (pref === "system") return getSystemTheme();
-  return pref;
+  return window.matchMedia(LIGHT_MQL).matches ? "light" : "dark";
 }
 
 /** Apply or remove the `.dark` class on <html>. */
@@ -67,30 +63,48 @@ const ThemeContext = React.createContext<ThemeContextValue | null>(null);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [preference, setPreference] = React.useState<ThemePreference>(readStoredPreference);
-  const [resolvedTheme, setResolvedTheme] = React.useState<ResolvedTheme>(() => resolve(preference));
+  const [systemTheme, setSystemTheme] = React.useState<ResolvedTheme>(() =>
+    getSystemTheme(),
+  );
+
+  const resolvedTheme: ResolvedTheme =
+    preference === "system" ? systemTheme : preference;
 
   // Sync the DOM class whenever the resolved theme changes.
   React.useEffect(() => {
     syncDOM(resolvedTheme);
+    document.documentElement.style.colorScheme = resolvedTheme;
   }, [resolvedTheme]);
 
-  // When preference is "system", listen for OS changes.
+  // When preference is "system", follow macOS light/dark live. WKWebView does
+  // not fire prefers-color-scheme change events — tauri://theme-changed is the
+  // primary signal (same as zen-tools). matchMedia is kept as a fallback.
   React.useEffect(() => {
-    if (preference !== "system") return;
+    let unlisten: (() => void) | undefined;
+    void listen<string>("tauri://theme-changed", (event) => {
+      setSystemTheme(event.payload === "dark" ? "dark" : "light");
+    })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {
+        /* non-Tauri env */
+      });
+    return () => unlisten?.();
+  }, []);
 
-    const mql = window.matchMedia(MQL);
+  React.useEffect(() => {
+    const mql = window.matchMedia(LIGHT_MQL);
     const onChange = () => {
-      setResolvedTheme(mql.matches ? "dark" : "light");
+      setSystemTheme(mql.matches ? "light" : "dark");
     };
-    // Re-sync in case OS changed between render and effect mount.
     onChange();
     mql.addEventListener("change", onChange);
     return () => mql.removeEventListener("change", onChange);
-  }, [preference]);
+  }, []);
 
   const setTheme = React.useCallback((pref: ThemePreference) => {
     setPreference(pref);
-    setResolvedTheme(resolve(pref));
     window.localStorage.setItem(THEME_KEY, pref);
   }, []);
 

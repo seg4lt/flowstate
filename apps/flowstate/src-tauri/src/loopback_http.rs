@@ -61,6 +61,10 @@ use zenui_transport_http::HttpTransport;
 pub struct Handshake {
     pub base_url: String,
     pub pid: u32,
+    /// Absolute path to the running `flowstate` binary (handles both
+    /// the UI and `flowstate mcp-server`). Lets the `flow` CLI run
+    /// `mcp-setup` without putting `flowstate` on `$PATH`.
+    pub executable_path: String,
     pub schema_version: u32,
     pub build_sha: &'static str,
 }
@@ -165,6 +169,7 @@ pub fn spawn(
     // outside dev), we log and continue with the existing value.
     let executable_path =
         std::env::current_exe().context("resolve current_exe for orchestration IPC handle")?;
+    let executable_path_for_handshake = executable_path.to_string_lossy().into_owned();
     let info = OrchestrationIpcInfo {
         base_url: base_url.clone(),
         executable_path,
@@ -185,6 +190,7 @@ pub fn spawn(
     let hs = Handshake {
         base_url: base_url.clone(),
         pid: std::process::id(),
+        executable_path: executable_path_for_handshake,
         schema_version: 1,
         build_sha: option_env!("FLOWSTATE_BUILD_SHA").unwrap_or("dev"),
     };

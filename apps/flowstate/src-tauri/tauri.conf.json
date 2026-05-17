@@ -4,12 +4,13 @@
   "version": "0.2.43",
   "identifier": "com.seg4lt.flowstate",
   "build": {
-    "beforeDevCommand": "pnpm dev",
+    "beforeDevCommand": "node scripts/stage-flow-cli.mjs && pnpm dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "pnpm build",
+    "beforeBuildCommand": "STAGE_FLOW_PROFILE=release node scripts/stage-flow-cli.mjs && pnpm build",
     "frontendDist": "../dist"
   },
   "app": {
+    "macOSPrivateApi": true,
     "windows": [
       {
         "title": "flowstate",
@@ -35,6 +36,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "externalBin": ["binaries/flow"],
     "createUpdaterArtifacts": true,
     "icon": [
       "icons/32x32.png",

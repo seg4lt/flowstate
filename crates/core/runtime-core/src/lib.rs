@@ -1,13 +1,15 @@
-mod internals;
 pub mod cron;
+mod internals;
 pub mod orchestration;
 pub mod session_events;
 pub mod session_ops;
+mod terminal;
 pub mod transport;
 pub mod wakeup;
 
 pub use orchestration::OrchestrationState;
 pub use session_ops::OrchestrationService;
+pub use terminal::TerminalRawReadResult;
 pub use wakeup::{
     WAKEUP_MAX_DELAY_SECS, WAKEUP_MAX_PENDING_PER_SESSION, WAKEUP_MIN_DELAY_SECS, WakeupScheduler,
 };
@@ -26,19 +28,19 @@ use zenui_persistence::PersistenceService;
 use zenui_provider_api::{
     AppSnapshot, BackgroundShellStatus, BackgroundTaskSnapshot, BackgroundTaskStatus,
     BashOutputSnapshot, BootstrapPayload, ClientMessage, CommandCatalog, ContentBlock,
-    FileChangeRecord,
-    ImageAttachment, PermissionDecision, PermissionMode, PlanRecord, PlanStatus, PollOutcome,
-    ProviderAdapter, ProviderKind, ProviderSessionState, ProviderStatus, ProviderTurnEvent,
-    ReasoningEffort, RewindConflictWire, RewindOutcomeWire, RewindUnavailableReason, RuntimeCall,
-    RuntimeCallError, RuntimeCallOrigin, RuntimeCallResult, RuntimeEvent, ServerMessage,
-    SessionDetail, SessionLinkReason, SessionStatus, SubagentRecord, SubagentStatus, ThinkingMode,
-    TokenUsage, ToolCall, ToolCallStatus, TurnEventSink, TurnRecord, TurnSource, TurnStatus,
-    UserInput, UserInputAnswer,
+    FileChangeRecord, ImageAttachment, PermissionDecision, PermissionMode, PlanRecord, PlanStatus,
+    PollOutcome, ProviderAdapter, ProviderKind, ProviderSessionState, ProviderStatus,
+    ProviderTurnEvent, ReasoningEffort, RewindConflictWire, RewindOutcomeWire,
+    RewindUnavailableReason, RuntimeCall, RuntimeCallError, RuntimeCallOrigin, RuntimeCallResult,
+    RuntimeEvent, ServerMessage, SessionDetail, SessionLinkReason, SessionStatus, SubagentRecord,
+    SubagentStatus, ThinkingMode, TokenUsage, ToolCall, ToolCallStatus, TurnEventSink, TurnRecord,
+    TurnSource, TurnStatus, UserInput, UserInputAnswer,
 };
 
 use crate::orchestration::{
     PendingReply, clamp_timeout, poll_result_from_turn, resolve_pending_reply,
 };
+use crate::terminal::{TerminalManager, TerminalOpenRequest};
 
 const MODEL_CACHE_TTL_HOURS: i64 = 24;
 
@@ -465,6 +467,7 @@ pub struct RuntimeCore {
     /// ring and ride the broadcast only. Exposed via the HTTP route
     /// `GET /session/{id}/events?since=N` in `transport-http`.
     session_events: Arc<session_events::SessionEventStore>,
+    terminal_manager: Arc<TerminalManager>,
 }
 
 impl RuntimeCore {
@@ -532,6 +535,7 @@ impl RuntimeCore {
             cron_scheduler: std::sync::RwLock::new(None),
             deferred_fires: Arc::new(Mutex::new(HashMap::new())),
             session_events: Arc::new(session_events::SessionEventStore::default_capacity()),
+            terminal_manager: Arc::new(TerminalManager::default()),
         }
     }
 
@@ -662,10 +666,9 @@ impl RuntimeCore {
     /// of `last_fired_at_unix` (or wall-clock now if never fired) almost
     /// always lands within the next-second floor.
     pub async fn init_cron_scheduler(self: &Arc<Self>) {
-        let fire_handler: Arc<dyn cron::CronFireHandler> =
-            Arc::new(cron::RuntimeCoreFireHandler {
-                runtime: Arc::downgrade(self),
-            });
+        let fire_handler: Arc<dyn cron::CronFireHandler> = Arc::new(cron::RuntimeCoreFireHandler {
+            runtime: Arc::downgrade(self),
+        });
         let scheduler = cron::CronScheduler::spawn(Arc::clone(&self.persistence), fire_handler);
         scheduler.reload_active(&self.persistence).await;
         if let Ok(mut slot) = self.cron_scheduler.write() {
@@ -724,7 +727,8 @@ impl RuntimeCore {
                     // again would (a) generate a redundant reply and (b) cause
                     // multi-task races on the bridge mutex where a later task's
                     // SDK `result` resolves an earlier task's pendingTurn.
-                    rc.deliver_spontaneous_turn(event.session_id, event.output).await;
+                    rc.deliver_spontaneous_turn(event.session_id, event.output)
+                        .await;
                 }
             });
         }
@@ -789,7 +793,11 @@ impl RuntimeCore {
         // Load just the session summary (limit=0 skips turn rows) so we can
         // publish an accurate SessionSummary in TurnCompleted. Do this AFTER
         // append_turn so the summary reflects the incremented turn_count.
-        let Some(session) = self.persistence.get_session_limited(&session_id, Some(0)).await else {
+        let Some(session) = self
+            .persistence
+            .get_session_limited(&session_id, Some(0))
+            .await
+        else {
             tracing::warn!(
                 session_id = %session_id,
                 "deliver_spontaneous_turn: session not found after append; skipping publish"
@@ -1014,10 +1022,7 @@ impl RuntimeCore {
         args: &serde_json::Value,
     ) {
         let Some(cron_id) = cron::parse_cron_delete_args(args) else {
-            tracing::warn!(
-                session_id,
-                "ignoring malformed CronDelete tool call args"
-            );
+            tracing::warn!(session_id, "ignoring malformed CronDelete tool call args");
             return;
         };
 
@@ -2082,10 +2087,7 @@ impl RuntimeCore {
                     Some(a) => a.clone(),
                     None => {
                         return Some(ServerMessage::Error {
-                            message: format!(
-                                "{} adapter is not registered.",
-                                provider.label()
-                            ),
+                            message: format!("{} adapter is not registered.", provider.label()),
                         });
                     }
                 };
@@ -2467,10 +2469,7 @@ impl RuntimeCore {
                 // otherwise (the default), we stash a textual context
                 // block keyed by session id and the next `send_turn`
                 // for this session prepends it to the user's input.
-                let consumed_natively = match new_adapter
-                    .accept_handoff(&session, &handoff)
-                    .await
-                {
+                let consumed_natively = match new_adapter.accept_handoff(&session, &handoff).await {
                     Ok(consumed) => consumed,
                     Err(e) => {
                         tracing::warn!(
@@ -2549,10 +2548,8 @@ impl RuntimeCore {
                         .persistence
                         .cancel_wakeups_for_session(&session_id)
                         .await;
-                    let cancelled_crons = self
-                        .persistence
-                        .cancel_crons_for_session(&session_id)
-                        .await;
+                    let cancelled_crons =
+                        self.persistence.cancel_crons_for_session(&session_id).await;
                     if let Some(scheduler) = self.wakeup_scheduler() {
                         for wid in &cancelled_wakeups {
                             scheduler.cancel(wid);
@@ -3263,9 +3260,7 @@ impl RuntimeCore {
                 }
                 ProviderTurnEvent::BackgroundBashRegistered { call_id, bash_id } => {
                     let mut snapshot: Option<BackgroundTaskSnapshot> = None;
-                    if let Some(tc) =
-                        tool_calls.iter_mut().find(|tc| tc.call_id == call_id)
-                    {
+                    if let Some(tc) = tool_calls.iter_mut().find(|tc| tc.call_id == call_id) {
                         // `bash_id` is `Some` when the bridge could
                         // parse the SDK's shell id, `None` when it
                         // couldn't. Either way the SDK has
@@ -3324,24 +3319,14 @@ impl RuntimeCore {
                         BackgroundTaskStatus::Failed
                     } else {
                         match shell_status {
-                            BackgroundShellStatus::Running => {
-                                BackgroundTaskStatus::Running
-                            }
-                            BackgroundShellStatus::Completed => {
-                                BackgroundTaskStatus::Completed
-                            }
-                            BackgroundShellStatus::Failed => {
-                                BackgroundTaskStatus::Failed
-                            }
-                            BackgroundShellStatus::Killed => {
-                                BackgroundTaskStatus::Killed
-                            }
+                            BackgroundShellStatus::Running => BackgroundTaskStatus::Running,
+                            BackgroundShellStatus::Completed => BackgroundTaskStatus::Completed,
+                            BackgroundShellStatus::Failed => BackgroundTaskStatus::Failed,
+                            BackgroundShellStatus::Killed => BackgroundTaskStatus::Killed,
                         }
                     };
                     let mut snapshot: Option<BackgroundTaskSnapshot> = None;
-                    if let Some(tc) =
-                        tool_calls.iter_mut().find(|tc| tc.call_id == call_id)
-                    {
+                    if let Some(tc) = tool_calls.iter_mut().find(|tc| tc.call_id == call_id) {
                         tc.latest_bash_output = Some(snapshot_payload.clone());
                         snapshot = Some(BackgroundTaskSnapshot {
                             call_id: tc.call_id.clone(),
@@ -3375,9 +3360,7 @@ impl RuntimeCore {
                         error: error.clone(),
                     };
                     let mut snapshot: Option<BackgroundTaskSnapshot> = None;
-                    if let Some(tc) =
-                        tool_calls.iter_mut().find(|tc| tc.call_id == call_id)
-                    {
+                    if let Some(tc) = tool_calls.iter_mut().find(|tc| tc.call_id == call_id) {
                         tc.latest_bash_output = Some(snapshot_payload.clone());
                         // Mark the originating ToolCall as completed
                         // too — the SDK won't deliver another
@@ -4172,10 +4155,7 @@ impl RuntimeCore {
         // even if the in-flight turn ended Interrupted/Failed, the
         // user still wants their scheduled wakeup to land (otherwise
         // a flaky tool call could starve the loop).
-        if let Some(fire) = self
-            .pop_deferred_fire(&session.summary.session_id)
-            .await
-        {
+        if let Some(fire) = self.pop_deferred_fire(&session.summary.session_id).await {
             if let Some(rc) = self.self_arc() {
                 let target = session.summary.session_id.clone();
                 let source = fire.source();
@@ -4251,6 +4231,112 @@ impl RuntimeCore {
         call: RuntimeCall,
     ) -> Result<RuntimeCallResult, RuntimeCallError> {
         self.dispatch_runtime_call(origin, call).await
+    }
+
+    pub fn open_user_terminal(
+        &self,
+        cwd: Option<String>,
+        shell: Option<String>,
+        cols: u16,
+        rows: u16,
+    ) -> Result<String, RuntimeCallError> {
+        let cwd = cwd
+            .filter(|path| !path.is_empty())
+            .or_else(|| std::env::var("HOME").ok())
+            .or_else(|| std::env::var("USERPROFILE").ok());
+        self.terminal_manager.open(TerminalOpenRequest {
+            cwd,
+            command: shell,
+            args: Vec::new(),
+            env: std::collections::BTreeMap::new(),
+            cols: Some(cols),
+            rows: Some(rows),
+            visible: true,
+            agent_writable: false,
+            owner: "user".to_string(),
+        })
+    }
+
+    pub fn write_user_terminal(
+        &self,
+        terminal_id: &str,
+        data: &[u8],
+    ) -> Result<(), RuntimeCallError> {
+        self.terminal_manager.write_unchecked(terminal_id, data)
+    }
+
+    pub fn resize_terminal(
+        &self,
+        terminal_id: &str,
+        cols: u16,
+        rows: u16,
+    ) -> Result<(), RuntimeCallError> {
+        self.terminal_manager.resize(terminal_id, cols, rows)
+    }
+
+    pub fn read_terminal_raw(
+        &self,
+        terminal_id: &str,
+        offset: u64,
+    ) -> Result<TerminalRawReadResult, RuntimeCallError> {
+        self.terminal_manager.read_raw(terminal_id, offset)
+    }
+
+    pub fn terminal_snapshot(
+        &self,
+        terminal_id: &str,
+    ) -> Result<zenui_provider_api::TerminalSnapshotResult, RuntimeCallError> {
+        self.terminal_manager.snapshot(terminal_id)
+    }
+
+    pub fn await_terminal_raw(
+        &self,
+        terminal_id: &str,
+        offset: u64,
+        timeout_ms: u64,
+    ) -> Result<TerminalRawReadResult, RuntimeCallError> {
+        self.terminal_manager
+            .await_raw_change(terminal_id, offset, timeout_ms)
+    }
+
+    pub fn kill_terminal(&self, terminal_id: &str) -> Result<(), RuntimeCallError> {
+        self.terminal_manager.kill(terminal_id)
+    }
+
+    pub fn kill_all_terminals(&self) {
+        self.terminal_manager.kill_all();
+    }
+
+    pub fn terminal_contains(&self, terminal_id: &str) -> bool {
+        self.terminal_manager.contains(terminal_id)
+    }
+
+    /// Longest-prefix match of `cwd` against registered project paths
+    /// (includes worktree folders that have their own project row).
+    async fn resolve_project_id_for_path(&self, cwd: &str) -> Option<String> {
+        let trimmed = cwd.trim();
+        if trimmed.is_empty() || trimmed == "." {
+            return None;
+        }
+        let cwd_canon = std::path::Path::new(trimmed)
+            .canonicalize()
+            .unwrap_or_else(|_| std::path::PathBuf::from(trimmed));
+        let mut best: Option<(String, usize)> = None;
+        for project in self.persistence.list_projects().await {
+            let Some(path) = project.path.filter(|p| !p.trim().is_empty()) else {
+                continue;
+            };
+            let proj_canon = std::path::Path::new(path.trim())
+                .canonicalize()
+                .unwrap_or_else(|_| std::path::PathBuf::from(path.trim()));
+            if cwd_canon.starts_with(&proj_canon) {
+                let len = proj_canon.as_os_str().len();
+                if best.as_ref().is_none_or(|(_, best_len)| len > *best_len) {
+                    best = Some((project.project_id, len));
+                }
+            }
+        }
+        best.map(|(id, _)| id)
     }
 
     /// Entry point for every `RuntimeCall` produced by an agent. The
@@ -4379,6 +4465,97 @@ impl RuntimeCore {
                     timeout_secs,
                 )
                 .await
+            }
+            RuntimeCall::TerminalList => Ok(RuntimeCallResult::Terminals {
+                terminals: self.terminal_manager.list(),
+            }),
+            RuntimeCall::TerminalOpen {
+                cwd,
+                command,
+                args,
+                env,
+                cols,
+                rows,
+                visible,
+                agent_writable,
+            } => {
+                let show_visible = visible.unwrap_or(false);
+                let terminal_id = self.terminal_manager.open(TerminalOpenRequest {
+                    cwd,
+                    command,
+                    args,
+                    env,
+                    cols,
+                    rows,
+                    visible: show_visible,
+                    agent_writable: agent_writable.unwrap_or(true),
+                    owner: format!("agent:{}", origin.session_id),
+                })?;
+                let session_cwd = self
+                    .terminal_manager
+                    .list()
+                    .into_iter()
+                    .find(|t| t.terminal_id == terminal_id)
+                    .map(|t| t.cwd)
+                    .unwrap_or_default();
+                let session_project_id = self
+                    .persistence
+                    .get_session(&origin.session_id)
+                    .await
+                    .and_then(|s| s.summary.project_id);
+                let project_id = match session_project_id {
+                    Some(id) => Some(id),
+                    None => self.resolve_project_id_for_path(&session_cwd).await,
+                };
+                self.publish(RuntimeEvent::TerminalThreadOpened {
+                    terminal_id: terminal_id.clone(),
+                    session_id: origin.session_id.clone(),
+                    project_id,
+                    cwd: session_cwd,
+                    visible: false,
+                });
+                Ok(RuntimeCallResult::TerminalOpened { terminal_id })
+            }
+            RuntimeCall::TerminalWrite {
+                terminal_id,
+                text,
+                submit,
+            } => {
+                let bytes_written = self.terminal_manager.write(&terminal_id, &text, submit)?;
+                Ok(RuntimeCallResult::TerminalWrite {
+                    terminal_id,
+                    bytes_written,
+                })
+            }
+            RuntimeCall::TerminalRead {
+                terminal_id,
+                offset,
+            } => Ok(RuntimeCallResult::TerminalRead(
+                self.terminal_manager
+                    .read(&terminal_id, offset.unwrap_or(0))?,
+            )),
+            RuntimeCall::TerminalAwait {
+                terminal_id,
+                offset,
+                timeout_ms,
+            } => {
+                let manager = self.terminal_manager.clone();
+                let id = terminal_id.clone();
+                let result = tokio::task::spawn_blocking(move || {
+                    manager.await_change(&id, offset.unwrap_or(0), timeout_ms.unwrap_or(30_000))
+                })
+                .await
+                .map_err(|e| RuntimeCallError::Internal {
+                    message: e.to_string(),
+                })??;
+                Ok(RuntimeCallResult::TerminalRead(result))
+            }
+            RuntimeCall::TerminalSnapshot { terminal_id } => Ok(
+                RuntimeCallResult::TerminalSnapshot(self.terminal_manager.snapshot(&terminal_id)?),
+            ),
+            RuntimeCall::TerminalKill { terminal_id } => {
+                self.terminal_manager.kill(&terminal_id)?;
+                Ok(RuntimeCallResult::TerminalKilled { terminal_id })
             }
         }
     }
@@ -4627,8 +4804,7 @@ impl RuntimeCore {
         let Some(session) = self.persistence.get_session(target_session_id).await else {
             return Ok(false);
         };
-        if !zenui_provider_api::features_for_kind(session.summary.provider).live_message_injection
-        {
+        if !zenui_provider_api::features_for_kind(session.summary.provider).live_message_injection {
             return Ok(false);
         }
         let Some(adapter) = self.adapters.get(&session.summary.provider).cloned() else {
@@ -5558,12 +5734,31 @@ mod tests {
     use zenui_persistence::PersistenceService;
     use zenui_provider_api::{
         ClientMessage, ContentBlock, PermissionMode, ProviderAdapter, ProviderKind, ProviderStatus,
-        ProviderStatusLevel, ProviderTurnEvent, ProviderTurnOutput, ReasoningEffort, RuntimeEvent,
-        SessionDetail, ThinkingMode, ToolCallStatus, TurnEventSink, TurnSource, TurnStatus,
-        UserInput,
+        ProviderStatusLevel, ProviderTurnEvent, ProviderTurnOutput, ReasoningEffort, RuntimeCall,
+        RuntimeCallOrigin, RuntimeCallResult, RuntimeEvent, SessionDetail, TerminalActivityState,
+        ThinkingMode, ToolCallStatus, TurnEventSink, TurnSource, TurnStatus, UserInput,
     };
 
     use super::RuntimeCore;
+
+    fn terminal_test_runtime() -> Arc<RuntimeCore> {
+        Arc::new(RuntimeCore::new(
+            vec![],
+            Arc::new(OrchestrationService::new()),
+            Arc::new(PersistenceService::in_memory().expect("in-memory db should initialize")),
+            Arc::new(zenui_checkpoints::NoopCheckpointStore),
+            None,
+            "/tmp".to_string(),
+            "test".to_string(),
+        ))
+    }
+
+    fn terminal_test_origin() -> RuntimeCallOrigin {
+        RuntimeCallOrigin {
+            session_id: "origin-session".to_string(),
+            turn_id: format!("turn-{}", uuid::Uuid::new_v4()),
+        }
+    }
 
     struct FakeAdapter;
 
@@ -5602,6 +5797,133 @@ mod tests {
                 provider_state: None,
             })
         }
+    }
+
+    #[tokio::test]
+    async fn dispatch_terminal_tools_roundtrip_real_pty() {
+        if cfg!(windows) {
+            return;
+        }
+
+        let runtime = terminal_test_runtime();
+        let opened = runtime
+            .clone()
+            .dispatch_runtime_call_external(
+                terminal_test_origin(),
+                RuntimeCall::TerminalOpen {
+                    cwd: None,
+                    command: Some("/bin/sh".to_string()),
+                    args: vec![
+                        "-lc".to_string(),
+                        "printf '\\033]9;4;3\\007'; read line; printf 'dispatch:%s\\n' \"$line\"; printf '\\033]9;4;0\\007'"
+                            .to_string(),
+                    ],
+                    env: Default::default(),
+                    cols: Some(80),
+                    rows: Some(24),
+                    visible: Some(false),
+                    agent_writable: Some(true),
+                },
+            )
+            .await
+            .unwrap();
+        let RuntimeCallResult::TerminalOpened { terminal_id } = opened else {
+            panic!("wrong result: {opened:?}");
+        };
+
+        let loading = runtime
+            .clone()
+            .dispatch_runtime_call_external(
+                terminal_test_origin(),
+                RuntimeCall::TerminalAwait {
+                    terminal_id: terminal_id.clone(),
+                    offset: Some(0),
+                    timeout_ms: Some(5_000),
+                },
+            )
+            .await
+            .unwrap();
+        let RuntimeCallResult::TerminalRead(loading) = loading else {
+            panic!("wrong result: {loading:?}");
+        };
+        assert_eq!(loading.activity_state, TerminalActivityState::Loading);
+
+        let wrote = runtime
+            .clone()
+            .dispatch_runtime_call_external(
+                terminal_test_origin(),
+                RuntimeCall::TerminalWrite {
+                    terminal_id: terminal_id.clone(),
+                    text: "hello".to_string(),
+                    submit: Some(true),
+                },
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            wrote,
+            RuntimeCallResult::TerminalWrite {
+                bytes_written: 6,
+                ..
+            }
+        ));
+
+        let mut done = loading;
+        let mut transcript = done.text.clone();
+        while done.activity_state != TerminalActivityState::Completed {
+            let result = runtime
+                .clone()
+                .dispatch_runtime_call_external(
+                    terminal_test_origin(),
+                    RuntimeCall::TerminalAwait {
+                        terminal_id: terminal_id.clone(),
+                        offset: Some(done.next_offset),
+                        timeout_ms: Some(5_000),
+                    },
+                )
+                .await
+                .unwrap();
+            let RuntimeCallResult::TerminalRead(next) = result else {
+                panic!("wrong result: {result:?}");
+            };
+            done = next;
+            transcript.push_str(&done.text);
+        }
+        assert!(
+            transcript.contains("dispatch:hello"),
+            "terminal text was {:?}",
+            transcript
+        );
+
+        let snapshot = runtime
+            .clone()
+            .dispatch_runtime_call_external(
+                terminal_test_origin(),
+                RuntimeCall::TerminalSnapshot {
+                    terminal_id: terminal_id.clone(),
+                },
+            )
+            .await
+            .unwrap();
+        let RuntimeCallResult::TerminalSnapshot(snapshot) = snapshot else {
+            panic!("wrong result: {snapshot:?}");
+        };
+        assert!(
+            snapshot.screen_text.contains("dispatch:hello"),
+            "snapshot text was {:?}",
+            snapshot.screen_text
+        );
+        assert!(snapshot.render_version > 0);
+
+        let listed = runtime
+            .clone()
+            .dispatch_runtime_call_external(terminal_test_origin(), RuntimeCall::TerminalList)
+            .await
+            .unwrap();
+        let RuntimeCallResult::Terminals { terminals } = listed else {
+            panic!("wrong result: {listed:?}");
+        };
+        assert!(terminals.iter().any(|t| t.terminal_id == terminal_id));
     }
 
     /// Adapter that emits a deliberately interleaved event stream:
@@ -7668,7 +7990,9 @@ mod tests {
         // Sanity: the runtime really does see the session as in-flight.
         let active_now = runtime.active_session_details().await;
         assert!(
-            active_now.iter().any(|s| s.summary.session_id == target_session_id),
+            active_now
+                .iter()
+                .any(|s| s.summary.session_id == target_session_id),
             "target session should be in active_sinks during paused turn"
         );
 
@@ -7971,7 +8295,10 @@ mod tests {
             .pop_deferred_fire(session_id)
             .await
             .expect("first tick should have queued");
-        assert_eq!(first.prompt, "tick A", "the first tick wins; later are dropped");
+        assert_eq!(
+            first.prompt, "tick A",
+            "the first tick wins; later are dropped"
+        );
         assert!(
             runtime.pop_deferred_fire(session_id).await.is_none(),
             "no further entries — coalescing dropped ticks B and C"
@@ -8059,9 +8386,7 @@ mod tests {
             .spawn_or_defer_fire(session_id.to_string(), cron_fire("c-B", "from B"))
             .await;
 
-        runtime
-            .purge_deferred_cron_fires(session_id, "c-A")
-            .await;
+        runtime.purge_deferred_cron_fires(session_id, "c-A").await;
 
         // Drain the queue and assert only the wakeup and c-B remain,
         // in the same FIFO order they were enqueued.

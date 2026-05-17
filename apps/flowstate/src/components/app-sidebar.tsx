@@ -15,6 +15,7 @@ import {
   Settings,
   Sparkles,
   SquarePen,
+  SquareTerminal,
   MessageSquare,
   Trash2,
 } from "lucide-react";
@@ -69,10 +70,11 @@ import {
 import { useApp, useProvisionFailures } from "@/stores/app-store";
 import { useAttentionTone } from "@/hooks/use-attention-tone";
 import { cn } from "@/lib/utils";
-import { isMacOS } from "@/lib/popout";
+import { isMacOS, popoutTerminalThread } from "@/lib/popout";
 import { basename } from "@/lib/worktree-utils";
 import { WorktreeAwareNewThread } from "@/components/sidebar/worktree-new-thread-dropdown";
 import { ThreadItem } from "@/components/sidebar/thread-item";
+import { TerminalItem } from "@/components/sidebar/terminal-item";
 import { SortableThread } from "@/components/sidebar/sortable-thread";
 import {
   SidebarDragSuppressionProvider,
@@ -83,6 +85,8 @@ import { useDefaultProvider } from "@/hooks/use-default-provider";
 import { startThreadOnProject } from "@/lib/start-thread";
 import { prefetchSessionsBackground } from "@/lib/queries";
 import { toast } from "@/hooks/use-toast";
+import { useTerminal, NO_PROJECT_KEY } from "@/stores/terminal-store";
+import type { TerminalThread } from "@/stores/terminal-store";
 import type { SessionSummary } from "@/lib/types";
 import type { SessionDisplay } from "@/lib/api/display";
 
@@ -208,6 +212,7 @@ export function AppSidebar() {
 function AppSidebarBody() {
   const { state, send, createProject, reorderProjects, reorderSessions } =
     useApp();
+  const { state: termState, dispatch: termDispatch } = useTerminal();
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -384,7 +389,15 @@ function AppSidebarBody() {
     );
   };
   const sessionsByProject = new Map<string | null, SessionSummary[]>();
+  const terminalReplacedSessionIds = new Set(
+    termState.terminalThreads
+      .map((thread) => thread.replacedSessionId)
+      .filter((id): id is string => typeof id === "string"),
+  );
   for (const session of state.sessions.values()) {
+    if (terminalReplacedSessionIds.has(session.sessionId)) {
+      continue;
+    }
     if (session.projectId && !knownProjectIds.has(session.projectId)) {
       continue;
     }
@@ -496,6 +509,33 @@ function AppSidebarBody() {
     closeIfMobile();
   }
 
+  /** Open a terminal tab from the sidebar. Navigates to the project
+   *  page (so the dock's useActiveProject resolves to the right
+   *  projectKey), sets the active tab, and ensures the dock is open. */
+  function handleTerminalClick(terminalId: string) {
+    void navigate({ to: "/terminal/$terminalId", params: { terminalId } });
+    closeIfMobile();
+  }
+
+  function handleTerminalClose(terminalId: string) {
+    termDispatch({ type: "close_terminal_thread", id: terminalId });
+  }
+
+  function handleTerminalRename(terminalId: string, title: string) {
+    termDispatch({ type: "rename_terminal_thread", id: terminalId, title });
+  }
+
+  async function handleTerminalPopout(terminalId: string) {
+    try {
+      await popoutTerminalThread(terminalId);
+    } catch (err) {
+      toast({
+        description: `Could not pop out terminal: ${String(err)}`,
+        duration: 4000,
+      });
+    }
+  }
+
   // Pull worktree metadata for a given session's SDK project. If the
   // session is tied to a project_worktree row we surface the branch
   // label + the worktree folder path so ThreadItem can render the
@@ -513,7 +553,64 @@ function AppSidebarBody() {
     return { branch: link.branch ?? null, path: wtProject?.path ?? null };
   }
 
+  function terminalWorktreeInfo(projectKey: string): {
+    branch: string | null;
+    path: string | null;
+  } {
+    const link = state.projectWorktrees.get(projectKey);
+    if (!link) return { branch: null, path: null };
+    const wtProject = state.projects.find((p) => p.projectId === projectKey);
+    return { branch: link.branch ?? null, path: wtProject?.path ?? null };
+  }
+
   const unassigned = sessionsByProject.get(null) ?? [];
+
+  type SidebarThreadRow =
+    | { kind: "session"; session: SessionSummary }
+    | { kind: "terminal"; terminal: TerminalThread };
+
+  function terminalRowsForProject(projectKey: string): TerminalThread[] {
+    return termState.terminalThreads.filter((t) => {
+      const effectiveKey =
+        state.projectWorktrees.get(t.projectKey)?.parentProjectId ??
+        t.projectKey;
+      return effectiveKey === projectKey;
+    });
+  }
+
+  function mergedThreadRows(
+    sessions: SessionSummary[],
+    terminals: TerminalThread[],
+  ): SidebarThreadRow[] {
+    const rows: SidebarThreadRow[] = [
+      ...sessions.map((session) => ({ kind: "session" as const, session })),
+      ...terminals.map((terminal) => ({ kind: "terminal" as const, terminal })),
+    ];
+    return rows.sort((a, b) => {
+      const ao =
+        a.kind === "session"
+          ? state.sessionDisplay.get(a.session.sessionId)?.sortOrder ?? null
+          : a.terminal.sortOrder ?? null;
+      const bo =
+        b.kind === "session"
+          ? state.sessionDisplay.get(b.session.sessionId)?.sortOrder ?? null
+          : b.terminal.sortOrder ?? null;
+      if (ao != null && bo != null && ao !== bo) return ao - bo;
+      if (ao != null && bo == null) return 1;
+      if (ao == null && bo != null) return -1;
+      if (a.kind === "session" && b.kind === "session") {
+        return compareSessionsForGroup(a.session, b.session, state.sessionDisplay);
+      }
+      if (a.kind === "terminal" && b.kind === "session") {
+        return a.terminal.replacedSessionId === b.session.sessionId ? 0 : 1;
+      }
+      if (a.kind === "session" && b.kind === "terminal") {
+        return b.terminal.replacedSessionId === a.session.sessionId ? 0 : -1;
+      }
+      if (a.kind === "session" || b.kind === "session") return 0;
+      return a.terminal.title.localeCompare(b.terminal.title);
+    });
+  }
 
   // Resolve the current visual session order for a thread group.
   // groupId is one of:
@@ -659,36 +756,56 @@ function AppSidebarBody() {
                     </SidebarMenuButton>
                   </CollapsibleTrigger>
                   <div className="absolute right-1 top-1">
-                    {/* Project-less ("General") new-thread button.
-                        Eager-creates a session with `project_id:
-                        undefined` (folder-less; the daemon allows
-                        this) using the user's default provider, then
-                        navigates straight to `/chat/$sessionId` —
-                        same flow as ⌘N and the per-project pencil.
-                        Provider/model can be swapped from the chat
-                        toolbar after the thread exists. */}
-                    <button
-                      type="button"
-                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/project:opacity-100"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void startThreadOnProject({
-                          projectId: undefined,
-                          defaultProvider,
-                          defaultProviderLoaded,
-                          send,
-                          navigate: (sessionId) =>
-                            navigate({
-                              to: "/chat/$sessionId",
-                              params: { sessionId },
-                            }),
-                          notify: notifyNewThread,
-                        });
-                      }}
-                      aria-label="New thread"
-                    >
-                      <SquarePen className="h-3.5 w-3.5" />
-                    </button>
+                    {/* Project-less ("General") new-thread/terminal dropdown. */}
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          type="button"
+                          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/project:opacity-100"
+                          onClick={(e) => e.stopPropagation()}
+                          aria-label="New thread or terminal"
+                        >
+                          <SquarePen className="h-3.5 w-3.5" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-44">
+                        <DropdownMenuItem
+                          onClick={() => {
+                            void startThreadOnProject({
+                              projectId: undefined,
+                              defaultProvider,
+                              defaultProviderLoaded,
+                              send,
+                              navigate: (sessionId) =>
+                                navigate({
+                                  to: "/chat/$sessionId",
+                                  params: { sessionId },
+                                }),
+                              notify: notifyNewThread,
+                            });
+                          }}
+                        >
+                          <SquarePen className="mr-2 h-3.5 w-3.5" />
+                          New thread
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() => {
+                            const id = crypto.randomUUID();
+                            termDispatch({
+                              type: "open_terminal_thread",
+                              id,
+                              projectKey: NO_PROJECT_KEY,
+                              cwd: "",
+                              title: "Terminal",
+                            });
+                            void navigate({ to: "/terminal/$terminalId", params: { terminalId: id } });
+                          }}
+                        >
+                          <SquareTerminal className="mr-2 h-3.5 w-3.5" />
+                          New terminal
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </div>
                   <CollapsibleContent>
                     <SidebarMenuSub>
@@ -696,7 +813,37 @@ function AppSidebarBody() {
                         items={unassigned.map((s) => s.sessionId)}
                         strategy={verticalListSortingStrategy}
                       >
-                        {unassigned.map((session) => {
+                        {mergedThreadRows(
+                          unassigned,
+                          terminalRowsForProject(NO_PROJECT_KEY),
+                        ).map((row) => {
+                          if (row.kind === "terminal") {
+                            const thread = row.terminal;
+                            const isActive =
+                              location.pathname === `/terminal/${thread.id}`;
+                            const wt = terminalWorktreeInfo(thread.projectKey);
+                            return (
+                              <TerminalItem
+                                key={thread.id}
+                                tabId={thread.id}
+                                title={thread.title}
+                                notification={thread.notification}
+                                agentSessionId={thread.agentSessionId}
+                                isActive={isActive}
+                                worktreeBranch={wt.branch}
+                                worktreePath={wt.path}
+                                onClick={() => handleTerminalClick(thread.id)}
+                                onRename={(title) =>
+                                  handleTerminalRename(thread.id, title)
+                                }
+                                onClose={() => handleTerminalClose(thread.id)}
+                                onPopout={() =>
+                                  void handleTerminalPopout(thread.id)
+                                }
+                              />
+                            );
+                          }
+                          const session = row.session;
                           const wt = worktreeInfo(session);
                           return (
                             <SortableThread
@@ -728,7 +875,7 @@ function AppSidebarBody() {
                           );
                         })}
                       </SortableContext>
-                      {unassigned.length === 0 && (
+                      {unassigned.length === 0 && terminalRowsForProject(NO_PROJECT_KEY).length === 0 && (
                         <SidebarMenuSubItem>
                           <span className="px-2 py-1 text-xs text-muted-foreground">
                             No threads yet
@@ -815,7 +962,44 @@ function AppSidebarBody() {
                                 items={threads.map((s) => s.sessionId)}
                                 strategy={verticalListSortingStrategy}
                               >
-                                {threads.map((session) => {
+                                {mergedThreadRows(
+                                  threads,
+                                  terminalRowsForProject(project.projectId),
+                                ).map((row) => {
+                                  if (row.kind === "terminal") {
+                                    const thread = row.terminal;
+                                    const isActive =
+                                      location.pathname ===
+                                      `/terminal/${thread.id}`;
+                                    const wt = terminalWorktreeInfo(
+                                      thread.projectKey,
+                                    );
+                                    return (
+                                      <TerminalItem
+                                        key={thread.id}
+                                        tabId={thread.id}
+                                        title={thread.title}
+                                        notification={thread.notification}
+                                        agentSessionId={thread.agentSessionId}
+                                        isActive={isActive}
+                                        worktreeBranch={wt.branch}
+                                        worktreePath={wt.path}
+                                        onClick={() =>
+                                          handleTerminalClick(thread.id)
+                                        }
+                                        onRename={(title) =>
+                                          handleTerminalRename(thread.id, title)
+                                        }
+                                        onClose={() =>
+                                          handleTerminalClose(thread.id)
+                                        }
+                                        onPopout={() =>
+                                          void handleTerminalPopout(thread.id)
+                                        }
+                                      />
+                                    );
+                                  }
+                                  const session = row.session;
                                   const wt = worktreeInfo(session);
                                   // Worktree threads roll up under the
                                   // PARENT project visually, so the
@@ -859,7 +1043,7 @@ function AppSidebarBody() {
                                   );
                                 })}
                               </SortableContext>
-                              {threads.length === 0 && (
+                              {threads.length === 0 && terminalRowsForProject(project.projectId).length === 0 && (
                                 <SidebarMenuSubItem>
                                   <span className="px-2 py-1 text-xs text-muted-foreground">
                                     No threads yet

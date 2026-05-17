@@ -19,8 +19,10 @@ import { ThemeProvider } from "@/hooks/use-theme";
 import { ContextDisplaySettingProvider } from "@/hooks/use-context-display-setting";
 import { EditStandaloneSettingProvider } from "@/hooks/use-edit-standalone-setting";
 import { ProviderEnabledProvider } from "@/hooks/use-provider-enabled";
+import { useAgentTerminalThreads } from "@/hooks/use-agent-terminal-threads";
 import { TerminalProvider, useTerminal } from "@/stores/terminal-store";
 import { TerminalDock } from "@/components/terminal/TerminalDock";
+import { TerminalThreadsHost } from "@/components/terminal/TerminalThreadsHost";
 import { ChatView } from "@/components/chat/chat-view";
 import { RoutePromptOverlay } from "@/components/chat/route-prompt-overlay";
 import { CodeView } from "@/components/code/code-view";
@@ -28,11 +30,13 @@ import { ProjectHomeView } from "@/components/project/project-home-view";
 import { SettingsView } from "@/components/settings/settings-view";
 import { UsageView } from "@/components/usage/usage-view";
 import { FeaturesView } from "@/components/features/features-view";
+import { TerminalView } from "@/components/terminal/TerminalView";
 import { Toaster } from "@/components/ui/toaster";
 import { UpdateBanner } from "@/components/update-banner";
 import { ProvisioningSplash } from "@/components/provisioning-splash";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { isMacOS, isPopoutWindow } from "@/lib/popout";
+import { isTerminalFocused } from "@/lib/terminal-focus";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
 import { ShortcutsDialog } from "@/lib/keyboard-shortcuts";
 import { ProjectPicker } from "@/components/project/project-picker";
@@ -233,6 +237,7 @@ function useZoomShortcuts() {
         .catch(() => {});
     }
     function onKeyDown(e: KeyboardEvent) {
+      if (isTerminalFocused() && !(e.metaKey || e.ctrlKey)) return;
       const mod = e.metaKey || e.ctrlKey;
       if (!mod || e.altKey) return;
       if (e.key === "0" && !e.shiftKey) {
@@ -316,7 +321,10 @@ function PopoutShell() {
         */}
         <div className="relative h-svh w-svw min-w-0 overflow-hidden">
           {state.ready ? (
-            <Outlet />
+            <>
+              <Outlet />
+              <TerminalThreadsHost />
+            </>
           ) : (
             <div
               role="status"
@@ -343,6 +351,7 @@ function noopOpen(): void {
 
 function AppShell() {
   useTerminalShortcut();
+  useAgentTerminalThreads();
   useZoomShortcuts();
   // Swallow ⌘W everywhere except CodeView (which has its own
   // tab-close handler). Without this the press falls through to the
@@ -433,6 +442,12 @@ function AppShell() {
                     daemon's pause for input isn't invisible while the
                     user is in the code view. */}
                 <RoutePromptOverlay />
+                {/* Persistent PTY host for terminal threads. Keeps all
+                    TerminalTab instances mounted (display:none when
+                    inactive) so navigating away never kills the shell.
+                    Overlays from top-9 (below the h-9 header) when the
+                    active route is /terminal/$id. */}
+                <TerminalThreadsHost />
               </div>
               <TerminalDock />
             </>
@@ -595,6 +610,15 @@ const featuresRoute = createRoute({
   component: FeaturesView,
 });
 
+const terminalRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/terminal/$terminalId",
+  component: function TerminalPage() {
+    const { terminalId } = useParams({ from: "/terminal/$terminalId" });
+    return <TerminalView terminalId={terminalId} />;
+  },
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   chatRoute,
@@ -604,6 +628,7 @@ const routeTree = rootRoute.addChildren([
   settingsRoute,
   usageRoute,
   featuresRoute,
+  terminalRoute,
 ]);
 
 export const router = createRouter({ routeTree });

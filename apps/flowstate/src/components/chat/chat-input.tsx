@@ -363,6 +363,25 @@ export function ChatInput({
   const [isDragOver, setIsDragOver] = React.useState(false);
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
   const editTextareaRef = React.useRef<HTMLTextAreaElement>(null);
+  /** Outermost composer shell — height is pinned while a turn is running
+   *  so clearing the textarea on queue-send does not resize the split
+   *  pane and yank the message scroller. */
+  const composerShellRef = React.useRef<HTMLDivElement>(null);
+
+  const lockComposerShellHeight = React.useCallback(() => {
+    const el = composerShellRef.current;
+    if (!el) return;
+    const h = el.offsetHeight;
+    if (h > 0) {
+      el.style.minHeight = `${h}px`;
+    }
+  }, []);
+
+  const releaseComposerShellHeight = React.useCallback(() => {
+    const el = composerShellRef.current;
+    if (!el) return;
+    el.style.minHeight = "";
+  }, []);
 
   // Land focus in the composer on every mount *and* whenever the
   // composer transitions from non-interactive → interactive. ChatView
@@ -422,6 +441,12 @@ export function ChatInput({
   }, [editingId]);
 
   const isRunning = sessionStatus === "running";
+
+  React.useEffect(() => {
+    if (!isRunning && queued.length === 0) {
+      releaseComposerShellHeight();
+    }
+  }, [isRunning, queued.length, releaseComposerShellHeight]);
 
   // --- Slash command autocomplete ---
   // Show popup when the input starts with `/` (all providers) or `$`
@@ -1106,11 +1131,14 @@ export function ChatInput({
     // whatever was already queued once the new turn completes, which
     // is how the user's "send one more to drain" workflow above works.
     if (isRunning || (queued.length > 0 && sessionStatus !== "interrupted")) {
+      // Pin shell height before we drop attachment chips / shrink the
+      // textarea — otherwise the split pane grows and Virtuoso re-scrolls.
+      lockComposerShellHeight();
       enqueue(textToSend, imagesToSend);
       setValue("");
       setAttachedFiles([]);
       setMentionCtx(null);
-      resetHeight();
+      requestAnimationFrame(() => resetHeight());
       return;
     }
     onSend(textToSend, imagesToSend);
@@ -1321,10 +1349,10 @@ export function ChatInput({
     !hasContent || disabled || providerDisabled || archived;
 
   return (
-    // Queued chips live OUTSIDE the bordered composer so they float above
-    // the divider in the chat area, not inside the composer box. When the
-    // queue is empty the extra wrapper collapses and the composer renders
-    // exactly as it did before.
+    // Queued chips float above the composer (absolute) so adding a message
+    // while a turn is running does not grow this flex child and shrink the
+    // message list — that resize fought Virtuoso's followOutput during
+    // streaming and made the pane jitter up and down.
     //
     // The wrapper is a bounded flex column rather than `shrink-0` so the
     // composer yields when its parent's column runs out of room — without
@@ -1332,11 +1360,14 @@ export function ChatInput({
     // boundary in short windows / shrunk popouts and loses its toolbar.
     // `max-h-[50vh]` is generous (a normal composer is ~40–280 px) but
     // stops a runaway chip stack from eating the entire window.
-    <div className="flex min-h-0 min-w-0 shrink flex-col" style={{ maxHeight: "50vh" }}>
+    <div
+      ref={composerShellRef}
+      className="relative flex min-h-0 min-w-0 shrink flex-col"
+      style={{ maxHeight: "50vh" }}
+    >
       {queued.length > 0 && (
         <div
-          className="shrink-0 overflow-y-auto px-3 pb-1 pt-2"
-          style={{ maxHeight: "30vh" }}
+          className="absolute bottom-full left-0 right-0 z-30 max-h-[30vh] overflow-y-auto border-t border-border/60 bg-background/95 px-3 pb-1 pt-2 shadow-sm backdrop-blur-sm"
         >
           <div className="space-y-1">
             {queued.map((item, idx) => (

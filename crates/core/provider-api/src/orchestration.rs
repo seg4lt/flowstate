@@ -13,6 +13,7 @@
 //! encode the calls without pulling in the full runtime.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 use crate::{
     PermissionMode, ProjectRecord, ProviderKind, ReasoningEffort, SessionDetail, SessionSummary,
@@ -165,7 +166,10 @@ pub enum RuntimeCall {
     /// Fire-and-forget delivery. If the target is idle, runtime
     /// schedules a turn immediately; otherwise the message is queued
     /// for delivery at the next turn boundary.
-    Send { session_id: String, message: String },
+    Send {
+        session_id: String,
+        message: String,
+    },
     /// Peek at the newest completed reply from `session_id` that post-
     /// dates `since_turn_id` (or the most recent, if `None`).
     Poll {
@@ -251,6 +255,51 @@ pub enum RuntimeCall {
     /// providers and typically <200 models total, well within a
     /// single tool response budget.
     ListProviders,
+    TerminalList,
+    TerminalOpen {
+        #[serde(default)]
+        cwd: Option<String>,
+        #[serde(default)]
+        command: Option<String>,
+        #[serde(default)]
+        args: Vec<String>,
+        #[serde(default)]
+        env: BTreeMap<String, String>,
+        #[serde(default)]
+        cols: Option<u16>,
+        #[serde(default)]
+        rows: Option<u16>,
+        #[serde(default)]
+        visible: Option<bool>,
+        #[serde(default)]
+        agent_writable: Option<bool>,
+    },
+    TerminalWrite {
+        terminal_id: String,
+        text: String,
+        /// When true, send Enter (`\r`) after `text` to submit a line. When false,
+        /// `\n` in `text` (or `\\n` escapes) inserts a newline only.
+        #[serde(default)]
+        submit: Option<bool>,
+    },
+    TerminalRead {
+        terminal_id: String,
+        #[serde(default)]
+        offset: Option<u64>,
+    },
+    TerminalAwait {
+        terminal_id: String,
+        #[serde(default)]
+        offset: Option<u64>,
+        #[serde(default)]
+        timeout_ms: Option<u64>,
+    },
+    TerminalSnapshot {
+        terminal_id: String,
+    },
+    TerminalKill {
+        terminal_id: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -312,6 +361,82 @@ pub enum RuntimeCallResult {
         /// `ProviderCatalogEntry`'s models.
         reasoning_efforts: Vec<String>,
     },
+    Terminals {
+        terminals: Vec<TerminalSessionInfo>,
+    },
+    TerminalOpened {
+        terminal_id: String,
+    },
+    TerminalWrite {
+        terminal_id: String,
+        bytes_written: u64,
+    },
+    TerminalRead(TerminalReadResult),
+    TerminalSnapshot(TerminalSnapshotResult),
+    TerminalKilled {
+        terminal_id: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum TerminalActivityState {
+    Idle,
+    Loading,
+    NeedsAttention,
+    Completed,
+    Error,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts-bindings", ts(optional_fields))]
+pub struct TerminalSessionInfo {
+    pub terminal_id: String,
+    pub cwd: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    pub command: String,
+    pub args: Vec<String>,
+    pub owner: String,
+    pub visible: bool,
+    pub agent_writable: bool,
+    pub running: bool,
+    pub activity_state: TerminalActivityState,
+    pub transcript_offset: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+pub struct TerminalReadResult {
+    pub terminal_id: String,
+    pub text: String,
+    pub next_offset: u64,
+    pub activity_state: TerminalActivityState,
+    pub running: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
+pub struct TerminalSnapshotResult {
+    pub terminal_id: String,
+    pub screen_text: String,
+    pub scrollback_text: String,
+    pub render_version: u64,
+    pub raw_offset: u64,
+    pub transcript_offset: u64,
+    pub activity_state: TerminalActivityState,
+    pub alternate_screen: bool,
+    pub running: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
 }
 
 /// Per-provider snapshot returned by `RuntimeCall::ListProviders`.

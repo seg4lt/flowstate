@@ -30,7 +30,7 @@ embed-all = [
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["devtools", "protocol-asset", "image-png"] }
+tauri = { version = "2", features = ["macos-private-api", "devtools", "protocol-asset", "image-png"] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 # Auto-updater. Pulls signed manifests from the URL configured in

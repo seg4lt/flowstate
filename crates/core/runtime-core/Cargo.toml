@@ -15,6 +15,8 @@ serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+portable-pty.workspace = true
+vt100.workspace = true
 zenui-checkpoints = { path = "../checkpoints" }
 zenui-persistence = { path = "../persistence" }
 zenui-provider-api = { path = "../provider-api" }

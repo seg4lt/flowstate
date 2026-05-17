@@ -1,12 +1,12 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 
 // Integrated terminal — PTY control plane. Frontend pairs this
-// with @xterm/xterm on the render side. `openPty` creates a shell
-// child and returns a numeric id; the provided onEvent channel
+// with the Ghostty-backed WASM terminal on the render side. `openPty` creates a shell
+// child and returns the backend terminal id; the provided onEvent channel
 // multiplexes raw byte output and the lifecycle exit notification
 // in source order. All the other helpers take that id as the first
 // arg.
-export type PtyId = number;
+export type PtyId = string;
 
 /** Multiplexed channel payload for a live PTY session. Mirrors
  *  `pty::PtyEvent` on the Rust side (serde-tagged with `kind`). */
@@ -19,6 +19,8 @@ export interface OpenPtyOptions {
   rows: number;
   cwd?: string;
   shell?: string;
+  /** Attach to an existing backend terminal (agent `terminal_open`). */
+  terminalId?: string;
   /** Fires for every byte-chunk emitted by the shell. */
   onData: (bytes: number[]) => void;
   /** Fires once when the shell process exits (clean `exit`, signal,
@@ -40,12 +42,23 @@ export function openPty(opts: OpenPtyOptions): Promise<PtyId> {
     rows: opts.rows,
     cwd: opts.cwd ?? null,
     shell: opts.shell ?? null,
+    terminalId: opts.terminalId ?? null,
     onEvent: channel,
   });
 }
 
 export function writePty(id: PtyId, data: Uint8Array): Promise<void> {
   return invoke<void>("pty_write", { id, data: Array.from(data) });
+}
+
+export type PtyPasteOutcome = "text" | "forward_ctrl_v" | "empty";
+
+/** Read OS clipboard and write into the PTY (Tauri native path). */
+export function pastePty(
+  id: PtyId,
+  bracketed: boolean,
+): Promise<PtyPasteOutcome> {
+  return invoke<PtyPasteOutcome>("pty_paste_text", { id, bracketed });
 }
 
 export function resizePty(

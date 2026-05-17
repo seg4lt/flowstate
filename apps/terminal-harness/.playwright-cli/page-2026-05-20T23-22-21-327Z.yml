@@ -1,0 +1,10 @@
+- generic [ref=e1]:
+  - banner [ref=e2]:
+    - strong [ref=e3]: Ghostty scroll harness
+    - generic [ref=e4]: Chrome only — no Tauri. Open DevTools → test scroll with trackpad.
+    - button "Fill 120 lines" [ref=e5] [cursor=pointer]
+    - button "Scroll to bottom" [ref=e6] [cursor=pointer]
+    - button "Scroll to top" [ref=e7] [cursor=pointer]
+  - generic [ref=e8]: "{ \"scrollTop\": 0, \"scrollHeight\": 608, \"clientHeight\": 608, \"maxScroll\": 0, \"atBottom\": true, \"hasScrollback\": false, \"scrollbackRows\": 0, \"liveRows\": 35 }"
+  - generic [ref=e10]:
+    - textbox [active]

@@ -50,6 +50,9 @@ export interface StartThreadArgs {
    *  the worktree's own projectId (NOT the parent), so the new
    *  session's cwd lands on the worktree folder. */
   projectId: string | undefined;
+  /** When set, starts the session on this provider instead of
+   *  `defaultProvider` (sidebar "new thread" picker). */
+  provider?: ProviderKind;
   /** Resolved by `useDefaultProvider()`. */
   defaultProvider: ProviderKind;
   /** `false` until the SQLite read of `defaults.provider` completes;
@@ -83,12 +86,15 @@ export async function startThreadOnProject(
 ): Promise<string | null> {
   const {
     projectId,
+    provider: providerOverride,
     defaultProvider,
     defaultProviderLoaded,
     send,
     navigate,
     notify,
   } = args;
+
+  const provider = providerOverride ?? defaultProvider;
 
   if (!defaultProviderLoaded) {
     // Mirrors the guard in the previous inline ⌘N implementation.
@@ -99,10 +105,10 @@ export async function startThreadOnProject(
   }
 
   try {
-    const model = await readDefaultModel(defaultProvider);
+    const model = await readDefaultModel(provider);
     const res = await send({
       type: "start_session",
-      provider: defaultProvider,
+      provider,
       model: model ?? undefined,
       project_id: projectId,
     });

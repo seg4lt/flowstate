@@ -44,19 +44,20 @@ if (!hostMatch) {
 const hostTriple = hostMatch[1].trim();
 const exeSuffix = hostTriple.includes("windows") ? ".exe" : "";
 
-// Build the `flow` crate against the host's default profile (debug).
-// Release-profile staging for `pnpm tauri build` is handled by the
-// existing `just build-windows` recipe today; if/when a host-target
-// release build path is needed, this script can read an env var
-// (e.g. STAGE_FLOW_PROFILE=release) and adjust both the cargo flag
-// and the source path.
-console.log(`[stage-flow-cli] cargo build -p flow (host: ${hostTriple})`);
-execSync("cargo build -p flow", { stdio: "inherit", cwd: repoRoot });
+// Profile: debug for `tauri dev`, release for `tauri build` (set via
+// STAGE_FLOW_PROFILE in tauri.conf.json's beforeBuildCommand).
+const profile = process.env.STAGE_FLOW_PROFILE === "release" ? "release" : "debug";
+const releaseFlag = profile === "release" ? " --release" : "";
+
+console.log(
+  `[stage-flow-cli] cargo build -p flow${releaseFlag} (host: ${hostTriple}, profile: ${profile})`,
+);
+execSync(`cargo build -p flow${releaseFlag}`, { stdio: "inherit", cwd: repoRoot });
 
 const binariesDir = join(tauriDir, "src-tauri", "binaries");
 mkdirSync(binariesDir, { recursive: true });
 
-const src = join(repoRoot, "target", "debug", `flow${exeSuffix}`);
+const src = join(repoRoot, "target", profile, `flow${exeSuffix}`);
 const dst = join(binariesDir, `flow-${hostTriple}${exeSuffix}`);
 copyFileSync(src, dst);
 

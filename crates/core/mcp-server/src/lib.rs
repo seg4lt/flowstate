@@ -51,10 +51,13 @@
 //! is a static dict, so passing the session id via `--session-id` in
 //! the `command` array is the only per-session-clean path.
 //!
-//! - `--http-base <URL>` / `FLOWSTATE_HTTP_BASE` (required) — base URL
-//!   of the running flowstate daemon's HTTP transport, e.g.
-//!   `http://127.0.0.1:4873`.
-//! - `--session-id <ID>` / `FLOWSTATE_SESSION_ID` (required) — the
+//! - `--http-base <URL>` / `FLOWSTATE_HTTP_BASE` (optional) — base URL
+//!   of the running flowstate daemon's HTTP transport. When omitted,
+//!   reads `daemon.handshake` (same file the `flow` CLI uses) so
+//!   terminal MCP configs survive app restarts without re-running
+//!   `flow mcp-setup`.
+//! - `--session-id <ID>` / `FLOWSTATE_SESSION_ID` (optional for
+//!   terminal setups — defaults to `flowstate-terminal`) — the
 //!   session id the dispatched `RuntimeCall`s will carry as
 //!   `origin.session_id`. Provider adapters set this when they spawn
 //!   the MCP server subprocess (one subprocess per session).
@@ -144,10 +147,28 @@ impl Config {
                 other => bail!("unknown flag: {other}"),
             }
         }
+        let mut http_base = http_base;
+        let mut session_id = session_id;
+        if http_base.is_none() || session_id.is_none() {
+            let hs = zenui_provider_api::discover_running_daemon().map_err(|e| anyhow!(e))?;
+            if http_base.is_none() {
+                http_base = Some(hs.base_url);
+            }
+            if session_id.is_none() {
+                session_id = Some(zenui_provider_api::mcp_setup::TERMINAL_MCP_SESSION_ID.to_string());
+            }
+            // Parent-liveness watchdog: use the running app's pid from
+            // handshake, not a stale value from an old mcp-setup write.
+            if env::var("FLOWSTATE_PID").is_err() {
+                // SAFETY: called during single-threaded startup before tasks spawn.
+                unsafe { env::set_var("FLOWSTATE_PID", hs.pid.to_string()) };
+            }
+        }
         let http_base = http_base
-            .context("http base URL required (--http-base URL or FLOWSTATE_HTTP_BASE env var)")?;
-        let session_id = session_id
-            .context("session id required (--session-id ID or FLOWSTATE_SESSION_ID env var)")?;
+            .context("http base URL required (--http-base, FLOWSTATE_HTTP_BASE, or a running Flowstate app with daemon.handshake)")?;
+        let session_id = session_id.context(
+            "session id required (--session-id, FLOWSTATE_SESSION_ID, or terminal default)",
+        )?;
         Ok(Self {
             http_base,
             session_id,
@@ -596,6 +617,16 @@ pub async fn run() -> Result<()> {
 /// collide with the stdout JSON-RPC stream the MCP client is reading.
 /// Default level is `info`; override with `RUST_LOG=…`.
 pub fn run_blocking() -> Result<()> {
+    if let Err(err) = run_blocking_inner() {
+        // Copilot/Claude surface stderr in MCP logs — make failures
+        // actionable when the GUI binary was used by mistake.
+        eprintln!("flowstate-mcp-server: {err:#}");
+        return Err(err);
+    }
+    Ok(())
+}
+
+fn run_blocking_inner() -> Result<()> {
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_env_filter(

@@ -335,7 +335,7 @@ const FEATURES: FeatureCardProps[] = [
     icon: <TerminalSquare className="h-5 w-5" />,
     title: "Terminal",
     blurb:
-      "An embedded xterm.js terminal docked under the chat, so you can run a build or tail logs without leaving the thread.",
+      "An embedded Ghostty terminal docked under the chat, so you can run a build or tail logs without leaving the thread.",
     bullets: [
       "Multiple tabs per project, each with its own live PTY",
       "Resizable dock that remembers its height per session",
