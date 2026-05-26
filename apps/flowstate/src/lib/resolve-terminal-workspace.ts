@@ -22,6 +22,12 @@ interface AppSlice {
   projects: ProjectRecord[];
 }
 
+interface TerminalThreadRecord {
+  id: string;
+  projectKey: string;
+  cwd: string;
+}
+
 function findSession(
   app: AppSlice,
   sessionId: string,
@@ -185,6 +191,20 @@ function workspaceFromProjectId(
   };
 }
 
+function workspaceFromTerminalThread(
+  terminalThreads: TerminalThreadRecord[],
+  terminalId: string,
+): TerminalWorkspaceContext | null {
+  const thread = terminalThreads.find((t) => t.id === terminalId);
+  if (!thread) return null;
+  return {
+    projectKey: thread.projectKey,
+    cwd: thread.cwd || null,
+    resolved: true,
+    sessionId: null,
+  };
+}
+
 /**
  * Resolve which project tab pool and cwd the bottom terminal dock should
  * use for the user's current UI context (route, active thread, browse path).
@@ -193,8 +213,10 @@ export function resolveTerminalWorkspace(
   app: AppSlice,
   opts: {
     urlSessionId: string | null;
+    urlTerminalId: string | null;
     urlProjectId: string | null;
     browsePath: string | null;
+    terminalThreads: TerminalThreadRecord[];
   },
 ): TerminalWorkspaceContext {
   const browse = normPath(opts.browsePath);
@@ -202,9 +224,26 @@ export function resolveTerminalWorkspace(
     return workspaceFromBrowse(app, browse);
   }
 
-  const sessionId = opts.urlSessionId ?? app.activeSessionId;
-  if (sessionId) {
-    return workspaceFromSession(app, sessionId);
+  if (opts.urlSessionId) {
+    return workspaceFromSession(app, opts.urlSessionId);
+  }
+
+  if (opts.urlTerminalId) {
+    const terminalWorkspace = workspaceFromTerminalThread(
+      opts.terminalThreads,
+      opts.urlTerminalId,
+    );
+    if (terminalWorkspace) return terminalWorkspace;
+    return {
+      projectKey: NO_PROJECT_KEY,
+      cwd: null,
+      resolved: false,
+      sessionId: null,
+    };
+  }
+
+  if (app.activeSessionId) {
+    return workspaceFromSession(app, app.activeSessionId);
   }
 
   if (opts.urlProjectId) {

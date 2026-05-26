@@ -43,7 +43,13 @@ describe("resolveTerminalWorkspace", () => {
           ],
         ]),
       }),
-      { urlSessionId: sessionId, urlProjectId: null, browsePath: null },
+      {
+        urlSessionId: sessionId,
+        urlTerminalId: null,
+        urlProjectId: null,
+        browsePath: null,
+        terminalThreads: [],
+      },
     );
     expect(ctx.projectKey).toBe(wtProjectId);
     expect(ctx.cwd).toBe("/repo/.worktrees/feature");
@@ -71,7 +77,13 @@ describe("resolveTerminalWorkspace", () => {
           ],
         ]),
       }),
-      { urlSessionId: null, urlProjectId: null, browsePath: null },
+      {
+        urlSessionId: null,
+        urlTerminalId: null,
+        urlProjectId: null,
+        browsePath: null,
+        terminalThreads: [],
+      },
     );
     expect(ctx.cwd).toBe("/my/project");
     expect(ctx.sessionId).toBe(sessionId);
@@ -99,8 +111,10 @@ describe("resolveTerminalWorkspace", () => {
       }),
       {
         urlSessionId: null,
+        urlTerminalId: null,
         urlProjectId: null,
         browsePath: "/repo/.worktrees/feature",
+        terminalThreads: [],
       },
     );
     expect(ctx.cwd).toBe("/repo/.worktrees/feature");
@@ -110,10 +124,80 @@ describe("resolveTerminalWorkspace", () => {
   it("opens browse folders without a registered project under NO_PROJECT_KEY", () => {
     const ctx = resolveTerminalWorkspace(app({}), {
       urlSessionId: null,
+      urlTerminalId: null,
       urlProjectId: null,
       browsePath: "/tmp/sandbox",
+      terminalThreads: [],
     });
     expect(ctx.projectKey).toBe(NO_PROJECT_KEY);
     expect(ctx.cwd).toBe("/tmp/sandbox");
+  });
+
+  it("uses the terminal thread cwd on terminal routes", () => {
+    const ctx = resolveTerminalWorkspace(
+      app({
+        activeSessionId: "stale-chat",
+        projects: [{ projectId: "p1", path: "/repo" }],
+        sessions: new Map([
+          [
+            "stale-chat",
+            {
+              sessionId: "stale-chat",
+              provider: "codex",
+              status: "ready",
+              createdAt: "",
+              updatedAt: "",
+              turnCount: 0,
+              projectId: "other",
+            },
+          ],
+        ]),
+      }),
+      {
+        urlSessionId: null,
+        urlTerminalId: "term-1",
+        urlProjectId: null,
+        browsePath: null,
+        terminalThreads: [
+          { id: "term-1", projectKey: "p1", cwd: "/repo/.worktrees/feature" },
+        ],
+      },
+    );
+    expect(ctx.projectKey).toBe("p1");
+    expect(ctx.cwd).toBe("/repo/.worktrees/feature");
+    expect(ctx.sessionId).toBe(null);
+    expect(ctx.resolved).toBe(true);
+  });
+
+  it("uses NO_PROJECT_KEY terminal thread cwd on unregistered terminal routes", () => {
+    const ctx = resolveTerminalWorkspace(app({}), {
+      urlSessionId: null,
+      urlTerminalId: "term-general",
+      urlProjectId: null,
+      browsePath: null,
+      terminalThreads: [
+        { id: "term-general", projectKey: NO_PROJECT_KEY, cwd: "/tmp/sandbox" },
+      ],
+    });
+    expect(ctx.projectKey).toBe(NO_PROJECT_KEY);
+    expect(ctx.cwd).toBe("/tmp/sandbox");
+    expect(ctx.sessionId).toBe(null);
+  });
+
+  it("prefers browse path over terminal routes", () => {
+    const ctx = resolveTerminalWorkspace(
+      app({ projects: [{ projectId: "parent", path: "/repo" }] }),
+      {
+        urlSessionId: null,
+        urlTerminalId: "term-1",
+        urlProjectId: null,
+        browsePath: "/repo/subdir",
+        terminalThreads: [
+          { id: "term-1", projectKey: "other", cwd: "/other" },
+        ],
+      },
+    );
+    expect(ctx.projectKey).toBe("parent");
+    expect(ctx.cwd).toBe("/repo/subdir");
   });
 });

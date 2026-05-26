@@ -15,10 +15,12 @@ const DOCK_MIN_HEIGHT = 120;
 const DOCK_MAX_HEIGHT = 900;
 
 function useTerminalWorkspace() {
-  const { state } = useApp();
+  const { state: appState } = useApp();
+  const { state: terminalState } = useTerminal();
   const matches = useMatches();
 
   let urlSessionId: string | null = null;
+  let urlTerminalId: string | null = null;
   let urlProjectId: string | null = null;
   let browsePath: string | null = null;
 
@@ -27,6 +29,10 @@ function useTerminalWorkspace() {
     const search = m.search as Record<string, unknown> | undefined;
     if (params?.sessionId) {
       urlSessionId = params.sessionId;
+      break;
+    }
+    if (params?.terminalId) {
+      urlTerminalId = params.terminalId;
       break;
     }
     if (params?.projectId) {
@@ -38,10 +44,12 @@ function useTerminalWorkspace() {
     }
   }
 
-  return resolveTerminalWorkspace(state, {
+  return resolveTerminalWorkspace(appState, {
     urlSessionId,
+    urlTerminalId,
     urlProjectId,
     browsePath,
+    terminalThreads: terminalState.terminalThreads,
   });
 }
 

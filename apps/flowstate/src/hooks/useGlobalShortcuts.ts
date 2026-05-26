@@ -1,9 +1,11 @@
 import * as React from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { useMatches, useNavigate } from "@tanstack/react-router";
 import { useApp } from "@/stores/app-store";
+import { useTerminal } from "@/stores/terminal-store";
 import { toast } from "@/hooks/use-toast";
 import { useDefaultProvider } from "@/hooks/use-default-provider";
 import { startThreadOnProject } from "@/lib/start-thread";
+import { projectIdForNewThreadShortcut } from "@/lib/new-thread-project-context";
 import { isPopoutWindow } from "@/lib/popout";
 import {
   SHORTCUTS,
@@ -17,6 +19,11 @@ import {
 } from "@/lib/keyboard";
 import type { ProviderKind, SessionSummary } from "@/lib/types";
 import { isTerminalFocused } from "@/lib/terminal-focus";
+
+interface ShortcutTerminalThread {
+  id: string;
+  projectKey: string;
+}
 
 // Single global keydown listener that walks the SHORTCUTS registry
 // and runs the first matching entry. Mounted exactly once in
@@ -53,6 +60,8 @@ export function useGlobalShortcuts(params: {
 }): void {
   const { openShortcutsHelp, openProjectPicker, mode = "main" } = params;
   const { state, send } = useApp();
+  const { state: terminalState } = useTerminal();
+  const matches = useMatches();
   const navigate = useNavigate();
   // The default-provider preference is async (SQLite-backed). Reading
   // it inside the listener directly would either need to be async on
@@ -70,6 +79,22 @@ export function useGlobalShortcuts(params: {
   React.useEffect(() => {
     stateRef.current = state;
   }, [state]);
+  const terminalThreadsRef = React.useRef(terminalState.terminalThreads);
+  React.useEffect(() => {
+    terminalThreadsRef.current = terminalState.terminalThreads;
+  }, [terminalState.terminalThreads]);
+  const activeTerminalIdRef = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    let terminalId: string | null = null;
+    for (const m of matches) {
+      const params = m.params as Record<string, string> | undefined;
+      if (params?.terminalId) {
+        terminalId = params.terminalId;
+        break;
+      }
+    }
+    activeTerminalIdRef.current = terminalId;
+  }, [matches]);
   const sendRef = React.useRef(send);
   React.useEffect(() => {
     sendRef.current = send;
@@ -182,6 +207,8 @@ export function useGlobalShortcuts(params: {
           sendMsg: sendRef.current,
           defaultProvider: defaultProviderRef.current,
           defaultProviderLoaded: defaultProviderLoadedRef.current,
+          terminalThreads: terminalThreadsRef.current,
+          activeTerminalId: activeTerminalIdRef.current,
         });
         shortcut.run(ctx);
         return;
@@ -269,21 +296,6 @@ function getAllSessionsInSidebarOrder(
   return flat;
 }
 
-/** Resolve the active session's project id verbatim — when the active
- *  thread runs on a worktree, this returns the worktree's own
- *  projectId (NOT the parent). ⌘N intentionally follows the worktree
- *  so a new thread spawned from a worktree thread lands on the same
- *  branch, not the parent project. The sidebar groups worktree threads
- *  visually under the parent, but the user's mental model for "new
- *  thread here" is the branch they're working on. */
-function activeProjectId(
-  state: ReturnType<typeof useApp>["state"],
-): string | null {
-  const activeId = state.activeSessionId;
-  const active = activeId ? state.sessions.get(activeId) : undefined;
-  return active?.projectId ?? null;
-}
-
 interface BuildCtxArgs {
   state: ReturnType<typeof useApp>["state"];
   navigate: ReturnType<typeof useNavigate>;
@@ -292,6 +304,8 @@ interface BuildCtxArgs {
   sendMsg: ReturnType<typeof useApp>["send"];
   defaultProvider: ProviderKind;
   defaultProviderLoaded: boolean;
+  terminalThreads: ShortcutTerminalThread[];
+  activeTerminalId: string | null;
 }
 
 function buildCtx(args: BuildCtxArgs): ShortcutCtx {
@@ -303,6 +317,8 @@ function buildCtx(args: BuildCtxArgs): ShortcutCtx {
     sendMsg,
     defaultProvider,
     defaultProviderLoaded,
+    terminalThreads,
+    activeTerminalId,
   } = args;
   const notify = (message: string) => {
     toast({ description: message, duration: 2000 });
@@ -334,12 +350,16 @@ function buildCtx(args: BuildCtxArgs): ShortcutCtx {
     navigate: (opts) =>
       navigate(opts as unknown as Parameters<typeof navigate>[0]),
     startThreadOnCurrentProject: async () => {
-      // Use the active session's projectId verbatim — if the active
-      // thread is on a worktree, the new thread lands on the same
-      // worktree (its own project at the SDK layer), not on the parent
-      // project. See `activeProjectId` doc comment for rationale.
-      const projectId = activeProjectId(state);
-      if (!projectId) {
+      // Route context wins: terminal routes use the terminal thread's
+      // project, otherwise fall back to the active chat session.
+      // Worktree project ids are used verbatim so new threads stay on
+      // the same branch workspace.
+      const projectId = projectIdForNewThreadShortcut(
+        state,
+        terminalThreads,
+        activeTerminalId,
+      );
+      if (projectId === null) {
         notify("Open a thread first to start one in its project");
         return;
       }
@@ -358,4 +378,3 @@ function buildCtx(args: BuildCtxArgs): ShortcutCtx {
     },
   };
 }
-
