@@ -49,6 +49,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # package.json wraps the Tauri CLI as `mise exec -- tauri` so local
+      # dev picks up the Node/pnpm versions in .mise.toml. CI must install
+      # mise too or `pnpm tauri build` fails with "mise: command not found".
+      - name: Install mise
+        uses: jdx/mise-action@v2
+        with:
+          cache: true
+
       - name: Enable long paths (Windows)
         if: runner.os == 'Windows'
         run: git config --system core.longpaths true

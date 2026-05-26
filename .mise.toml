@@ -6,7 +6,7 @@
 #
 # Node 24 avoids both. `mise install` / `mise run` pick these up automatically.
 [tools]
-node = "24"
+node = "latest"
 pnpm = "latest"
 
 [tasks."tauri:dev"]
