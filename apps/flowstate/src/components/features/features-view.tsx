@@ -1,5 +1,6 @@
 import * as React from "react";
 import {
+  Bot,
   Code2,
   Copy,
   ExternalLink,
@@ -21,9 +22,10 @@ import { isMacOS } from "@/lib/popout";
 import { cn } from "@/lib/utils";
 
 // Features page. A bespoke marketing-style overview of what Flowstate
-// brings beyond a stock chat surface: the MCP that lets agents talk
-// to each other, the in-app editor / diff view / markdown / html
-// preview, fuzzy search, copy, and the popout window. Rendered as a
+// brings beyond a stock chat surface: agent terminals (spawn provider
+// CLIs you can chat with), the MCP orchestration layer, the in-app
+// editor / diff view / markdown / html preview, fuzzy search, copy,
+// and the popout window. Rendered as a
 // single-route page (no data fetching) so the visual identity here
 // can be richer than the rest of the app — gradients, glow rings,
 // big numbers — without leaking style noise into the chat surface.
@@ -147,6 +149,124 @@ function CodeBlock({
   );
 }
 
+function AgentTerminalsHeroSection() {
+  return (
+    <section className="relative overflow-hidden rounded-2xl border border-border/60 bg-card p-6 sm:p-8">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -left-20 top-0 h-80 w-80 rounded-full bg-[oklch(0.72_0.17_165)/0.22] blur-3xl"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-28 -right-20 h-80 w-80 rounded-full bg-[oklch(0.68_0.14_250)/0.16] blur-3xl"
+      />
+      <div className="relative grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:gap-12">
+        <div>
+          <div className="inline-flex items-center gap-2 rounded-full border border-border/70 bg-background/60 px-2.5 py-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground backdrop-blur">
+            <TerminalSquare className="h-3 w-3" />
+            Flagship
+          </div>
+          <h2 className="mt-3 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+            Spawn agents in the terminal — and chat with them
+          </h2>
+          <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
+            Headless{" "}
+            <code className="rounded bg-muted px-1 py-px text-[12px]">
+              spawn
+            </code>{" "}
+            sessions live in the chat UI.{" "}
+            <code className="rounded bg-muted px-1 py-px text-[12px]">
+              terminal_open
+            </code>{" "}
+            is different: your orchestrator launches a real{" "}
+            <strong className="font-medium text-foreground">
+              Codex, Claude, Copilot, or OpenCode
+            </strong>{" "}
+            CLI in a Flowstate terminal. You watch the TUI, approve
+            permissions, and type into the same PTY while the agent
+            reads output and keeps coordinating from your main thread.
+          </p>
+          <ul className="mt-5 space-y-2.5 text-[13px] text-foreground/85">
+            <li className="flex items-start gap-2">
+              <Bot className="mt-0.5 h-4 w-4 shrink-0 text-[oklch(0.72_0.17_165)]" />
+              <span>
+                Sidebar terminal threads with a bot badge — one agent
+                per shell, popout-friendly, cwd-aware for worktrees
+              </span>
+            </li>
+            <li className="flex items-start gap-2">
+              <MessageSquare className="mt-0.5 h-4 w-4 shrink-0 text-[oklch(0.72_0.17_165)]" />
+              <span>
+                True back-and-forth: you answer prompts in the
+                terminal; the orchestrator uses{" "}
+                <code className="rounded bg-muted px-1 py-px text-[12px]">
+                  terminal_write
+                </code>{" "}
+                and{" "}
+                <code className="rounded bg-muted px-1 py-px text-[12px]">
+                  terminal_read
+                </code>{" "}
+                on the same session
+              </span>
+            </li>
+            <li className="flex items-start gap-2">
+              <TerminalSquare className="mt-0.5 h-4 w-4 shrink-0 text-[oklch(0.72_0.17_165)]" />
+              <span>
+                Run several provider CLIs in parallel — main chat
+                stays in control while you babysit each TUI in the
+                dock (⌘J) or full-screen
+              </span>
+            </li>
+          </ul>
+        </div>
+        <div className="space-y-4">
+          <div
+            aria-hidden="true"
+            className="overflow-hidden rounded-xl border border-border/60 bg-[oklch(0.16_0.02_260)] font-mono text-[11.5px] leading-relaxed shadow-inner dark:bg-[oklch(0.14_0.02_260)]"
+          >
+            <div className="flex items-center gap-1.5 border-b border-white/10 bg-white/5 px-3 py-2">
+              <span className="h-2 w-2 rounded-full bg-[oklch(0.65_0.2_25)]" />
+              <span className="h-2 w-2 rounded-full bg-[oklch(0.75_0.15_90)]" />
+              <span className="h-2 w-2 rounded-full bg-[oklch(0.7_0.16_150)]" />
+              <span className="ml-2 text-[10px] text-white/50">
+                fix/login · Codex
+              </span>
+            </div>
+            <div className="space-y-1 p-3 text-white/75">
+              <p>
+                <span className="text-[oklch(0.78_0.12_200)]">you</span>
+                <span className="text-white/40"> › </span>
+                use advisory locks, not table-level locks
+              </p>
+              <p>
+                <span className="text-[oklch(0.78_0.14_290)]">codex</span>
+                <span className="text-white/40"> › </span>
+                patching migration… waiting for approval
+              </p>
+              <p className="text-white/45">
+                <span className="text-[oklch(0.72_0.17_165)]">claude</span>
+                <span className="text-white/30"> (main thread) › </span>
+                terminal_read → summarizing diff for you
+              </p>
+            </div>
+          </div>
+          <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            Try it — paste into your orchestrator thread
+          </div>
+          <CodeBlock language="prompt">{`Use flowstate terminal_open (not spawn) to launch
+Codex in the fix/login worktree and implement retry
+with exponential backoff. I'll approve tool calls in
+the terminal — read the transcript and report when done.`}</CodeBlock>
+          <CodeBlock language="prompt">{`Open two terminals: Claude running tests on main,
+Codex refactoring auth in the worktree. Watch both in
+the sidebar; when either fails, terminal_read and tell
+me which assertion broke.`}</CodeBlock>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function FlowstateMcpSection() {
   return (
     <section className="relative overflow-hidden rounded-2xl border border-border/60 bg-card p-6 sm:p-8">
@@ -171,11 +291,16 @@ function FlowstateMcpSection() {
             Flowstate MCP
           </h2>
           <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
-            A first-class Model Context Protocol server baked into
-            Flowstate. Your agent can spawn other sessions, send them
-            messages, read transcripts, and provision isolated git
-            worktrees — every running thread becomes a coworker the
-            current agent can delegate to.
+            The orchestration layer behind agent terminals and chat
+            threads. Delegate to peer sessions, fan out across
+            worktrees, and read transcripts — with cycle detection and
+            per-turn budgets so agents collaborate without
+            deadlocking. One-click{" "}
+            <strong className="font-medium text-foreground">
+              Install MCP
+            </strong>{" "}
+            in Settings wires terminal CLIs and in-app threads to the
+            same tool surface.
           </p>
           <ul className="mt-5 grid gap-2 text-[13px] text-foreground/85 sm:grid-cols-2">
             <li className="flex items-start gap-2">
@@ -188,7 +313,20 @@ function FlowstateMcpSection() {
                 <code className="rounded bg-muted px-1 py-px text-[12px]">
                   spawn_and_await
                 </code>{" "}
-                a peer
+                — headless Flowstate chat peers
+              </span>
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-foreground/60" />
+              <span>
+                <code className="rounded bg-muted px-1 py-px text-[12px]">
+                  terminal_open
+                </code>{" "}
+                …{" "}
+                <code className="rounded bg-muted px-1 py-px text-[12px]">
+                  terminal_await
+                </code>{" "}
+                — visible shells (see above)
               </span>
             </li>
             <li className="flex items-start gap-2">
@@ -216,7 +354,7 @@ function FlowstateMcpSection() {
                 </code>
               </span>
             </li>
-            <li className="flex items-start gap-2">
+            <li className="flex items-start gap-2 sm:col-span-2">
               <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-foreground/60" />
               <span>
                 <code className="rounded bg-muted px-1 py-px text-[12px]">
@@ -226,7 +364,7 @@ function FlowstateMcpSection() {
                 <code className="rounded bg-muted px-1 py-px text-[12px]">
                   poll
                 </code>{" "}
-                across providers
+                across Claude, Codex, Copilot, and OpenCode
               </span>
             </li>
           </ul>
@@ -327,7 +465,7 @@ const FEATURES: FeatureCardProps[] = [
     bullets: [
       "Create a fresh branch or check out an existing one inline",
       "Each worktree shows up as its own project, with its own sessions",
-      "Pairs with the MCP so peer agents can work in parallel branches",
+      "Open a terminal in the worktree from project home or the ⌘J dock",
     ],
     accent: "oklch(0.74 0.16 170 / 0.45)",
   },
@@ -335,11 +473,11 @@ const FEATURES: FeatureCardProps[] = [
     icon: <TerminalSquare className="h-5 w-5" />,
     title: "Terminal",
     blurb:
-      "An embedded Ghostty terminal docked under the chat, so you can run a build or tail logs without leaving the thread.",
+      "Your shell dock (⌘J) and sidebar terminal threads — yours or agent-owned — in the cwd you're actually working in.",
     bullets: [
-      "Multiple tabs per project, each with its own live PTY",
-      "Resizable dock that remembers its height per session",
-      "Shells stay alive across thread switches and minimizes",
+      "New tabs use the active thread, worktree, or browse path as cwd",
+      "Multiple tabs per project; PTYs stay alive when you switch threads",
+      "See Agent terminals above for spawning Codex, Claude, and peers you can chat with",
     ],
     accent: "oklch(0.72 0.13 260 / 0.45)",
   },
@@ -366,7 +504,6 @@ const FEATURES: FeatureCardProps[] = [
       "Light and dark backgrounds match the app theme",
     ],
     accent: "oklch(0.74 0.16 320 / 0.45)",
-    badge: "New",
   },
   {
     icon: <Search className="h-5 w-5" />,
@@ -412,7 +549,7 @@ const FEATURES: FeatureCardProps[] = [
     bullets: [
       "Per-project default provider with per-thread override",
       "Reasoning effort and permission mode are first-class",
-      "Drop-in worktrees keep edits isolated",
+      "Install the `flow` CLI from Settings; run `flow .` to open a thread from any shell",
     ],
     accent: "oklch(0.74 0.18 280 / 0.45)",
   },
@@ -471,16 +608,16 @@ export function FeaturesView() {
               feel native.
             </h1>
             <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-muted-foreground">
-              Flowstate isn't just a chat surface. It's an editor, a diff
-              viewer, a markdown and HTML preview, a fuzzy search, a popout
-              window, and an MCP that lets your agents collaborate. Browse
-              the highlights below.
+              Flowstate isn't just a chat surface. Spawn provider agents in
+              terminals you can actually talk to, orchestrate peers over MCP,
+              and stay in one app for editing, diffs, previews, and search.
+              Browse the highlights below.
             </p>
           </div>
         </section>
 
         <div className="mx-auto max-w-5xl space-y-6 px-6 py-8">
-          {/* Marquee — Flowstate MCP gets its own row above the grid. */}
+          <AgentTerminalsHeroSection />
           <FlowstateMcpSection />
 
           <div className="flex items-end justify-between pt-2">
