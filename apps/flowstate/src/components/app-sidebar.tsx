@@ -70,7 +70,7 @@ import {
 import { useApp, useProvisionFailures } from "@/stores/app-store";
 import { useAttentionTone } from "@/hooks/use-attention-tone";
 import { cn } from "@/lib/utils";
-import { isMacOS, popoutTerminalThread } from "@/lib/popout";
+import { isMacOS } from "@/lib/popout";
 import { basename } from "@/lib/worktree-utils";
 import { WorktreeAwareNewThread } from "@/components/sidebar/worktree-new-thread-dropdown";
 import { ThreadItem } from "@/components/sidebar/thread-item";
@@ -525,17 +525,6 @@ function AppSidebarBody() {
     termDispatch({ type: "rename_terminal_thread", id: terminalId, title });
   }
 
-  async function handleTerminalPopout(terminalId: string) {
-    try {
-      await popoutTerminalThread(terminalId);
-    } catch (err) {
-      toast({
-        description: `Could not pop out terminal: ${String(err)}`,
-        duration: 4000,
-      });
-    }
-  }
-
   // Pull worktree metadata for a given session's SDK project. If the
   // session is tied to a project_worktree row we surface the branch
   // label + the worktree folder path so ThreadItem can render the
@@ -825,7 +814,6 @@ function AppSidebarBody() {
                             return (
                               <TerminalItem
                                 key={thread.id}
-                                tabId={thread.id}
                                 title={thread.title}
                                 notification={thread.notification}
                                 agentSessionId={thread.agentSessionId}
@@ -837,9 +825,6 @@ function AppSidebarBody() {
                                   handleTerminalRename(thread.id, title)
                                 }
                                 onClose={() => handleTerminalClose(thread.id)}
-                                onPopout={() =>
-                                  void handleTerminalPopout(thread.id)
-                                }
                               />
                             );
                           }
@@ -977,7 +962,6 @@ function AppSidebarBody() {
                                     return (
                                       <TerminalItem
                                         key={thread.id}
-                                        tabId={thread.id}
                                         title={thread.title}
                                         notification={thread.notification}
                                         agentSessionId={thread.agentSessionId}
@@ -992,9 +976,6 @@ function AppSidebarBody() {
                                         }
                                         onClose={() =>
                                           handleTerminalClose(thread.id)
-                                        }
-                                        onPopout={() =>
-                                          void handleTerminalPopout(thread.id)
                                         }
                                       />
                                     );

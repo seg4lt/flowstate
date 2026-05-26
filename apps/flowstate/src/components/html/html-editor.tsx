@@ -1,5 +1,5 @@
 /**
- * HTML viewer — code editor with a toggle to a sandboxed preview.
+ * HTML viewer — code editor with a toggle to a live preview.
  *
  * Sits next to `MarkdownEditor` and `CodeEditor` in the dispatch
  * ladder of `code-view.tsx`. For `.html` / `.htm` files we want the
@@ -10,12 +10,11 @@
  *   - "Code" mode: reuses `<CodeEditor>` (Shiki HTML grammar via the
  *     existing `EXT_TO_LANG.htm = "html"` mapping). All editor
  *     features — vim, save, git mode, comments — come along for free.
- *   - "Preview" mode: renders the current buffer in an
- *     `<iframe sandbox="allow-same-origin" srcdoc=…>` with a `<base>`
- *     element injected so relative URLs resolve against the project
- *     directory via Tauri's asset protocol. Buffer is mirrored via
- *     the `onChange` prop on `<CodeEditor>` so the preview reflects
- *     unsaved edits.
+ *   - "Preview" mode: renders the current buffer in an unsandboxed
+ *     `<iframe srcdoc=…>` with a `<base>` element injected so relative
+ *     URLs resolve against the project directory via Tauri's asset
+ *     protocol. Buffer is mirrored via the `onChange` prop on
+ *     `<CodeEditor>` so the preview reflects unsaved edits.
  *
  *   ┌─────────────────────────────────────────────┐
  *   │ [Code] [Preview]                            │  toggle bar
@@ -25,45 +24,22 @@
  *   │                                             │
  *   └─────────────────────────────────────────────┘
  *
- * Why this sandbox configuration:
+ * The preview is intentionally unsandboxed. That lets authored HTML
+ * use browser features such as scripts, forms, modals, popups, and
+ * top-frame navigation exactly as it would in a regular document.
  *
- *   `sandbox="allow-same-origin"` (and nothing else) is the smallest
- *   relaxation that lets relative `<link>`, `<img>`, and `<a>` work
- *   while still keeping every other attack vector closed:
- *
- *     - NO `allow-scripts`     → no JS executes in the preview, so
- *                                 there is no runtime to weaponise
- *                                 the same-origin grant.
- *     - NO `allow-forms`       → form submissions blocked.
- *     - NO `allow-top-navigation`
- *                              → links can navigate the iframe but
- *                                 cannot replace the host app.
- *     - NO `allow-popups`      → `target="_blank"` is inert.
- *     - NO `allow-modals`      → `print()` etc. blocked (also moot
- *                                 without scripts).
- *
- *   With `allow-same-origin`, the srcdoc inherits the parent's origin
- *   for the initial document, but the moment the user clicks a
- *   relative link the iframe navigates to `asset://localhost/…` and
- *   the new doc takes that origin. In neither case does the iframe
- *   gain capability beyond "load resources whose URL it already
- *   knows" — exactly what the user wants for previewing their own
- *   project files. Without `allow-scripts` there is no CSS-exfil /
- *   storage-read / IPC-call path even in the worst case.
- *
- *   The asset protocol scope in `tauri.conf.json` is `**`, so the
- *   webview will serve any file the OS lets the app read. We rely on
- *   `<base href>` to anchor relative URLs at the project root rather
- *   than trying to enforce containment in the resolver — author HTML
- *   could escape with `../`, but the author IS the user previewing
- *   their own file. There is no adversarial content in this flow.
+ * The asset protocol scope in `tauri.conf.json` is `**`, so the
+ * webview will serve any file the OS lets the app read. We rely on
+ * `<base href>` to anchor relative URLs at the project root rather
+ * than trying to enforce containment in the resolver — author HTML
+ * could escape with `../`, but the author IS the user previewing
+ * their own file. There is no adversarial content in this flow.
  *
  *   Things still NOT handled (and would require more work):
  *     - Untrusted HTML. If we ever preview content the user didn't
  *       author (e.g., AI-generated, downloaded), the lack of an HTML
- *       sanitizer in front of `srcdoc` becomes a real problem and
- *       the sandbox would need to drop back to `""` plus a sanitizer
- *       (DOMPurify with `FORBID_TAGS: ["script","style","link"]` etc.).
+ *       sanitizer or sandbox in front of `srcdoc` becomes a real
+ *       problem.
  *     - Cross-tree linking. `<a href="../../other/proj.html">` does
  *       work because asset scope is `**`, but it's not constrained
  *       to the project either.
@@ -254,7 +230,7 @@ export function HtmlEditor({
           label="Preview"
         />
         <span className="ml-2 text-[10px] text-muted-foreground">
-          Sandboxed: scripts, forms, and top-frame navigation are disabled.
+          Unsandboxed preview: scripts, forms, popups, and navigation are allowed.
         </span>
       </div>
       {/*
@@ -280,11 +256,6 @@ export function HtmlEditor({
       </div>
       <div className={cn("min-h-0 min-w-0 flex-1", mode === "preview" ? "flex flex-col" : "hidden")}>
         <iframe
-          // `allow-same-origin` is the smallest relaxation that lets
-          // relative <link>/<img>/<a> resolve through the asset
-          // protocol. NO `allow-scripts` — see file header for the
-          // full security rationale.
-          sandbox="allow-same-origin"
           srcDoc={renderedContent}
           title={`Preview: ${path}`}
           className="h-full w-full flex-1 border-0 bg-white"

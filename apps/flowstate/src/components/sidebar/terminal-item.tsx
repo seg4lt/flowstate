@@ -2,10 +2,7 @@ import * as React from "react";
 import {
   Bot,
   EllipsisVertical,
-  ExternalLink,
   GitBranch,
-  SquareTerminal,
-  X,
   Trash2,
 } from "lucide-react";
 import {
@@ -29,7 +26,6 @@ import { BrailleSpinner } from "@/components/chat/braille-spinner";
 import { CopyBranchButton } from "./thread-item";
 
 interface TerminalItemProps {
-  tabId: string;
   title: string;
   notification: TerminalNotification;
   /** Agent-owned terminal (opened via MCP `terminal_open`). */
@@ -41,7 +37,6 @@ interface TerminalItemProps {
   onClick: () => void;
   onRename: (title: string) => void;
   onClose: () => void;
-  onPopout: () => void;
 }
 
 export function TerminalItem({
@@ -54,7 +49,6 @@ export function TerminalItem({
   onClick,
   onRename,
   onClose,
-  onPopout,
 }: TerminalItemProps) {
   const [editing, setEditing] = React.useState(false);
   const [draft, setDraft] = React.useState(title);
@@ -129,9 +123,7 @@ export function TerminalItem({
               className="h-3 w-3 shrink-0 text-violet-500 dark:text-violet-400"
               aria-label="Agent terminal"
             />
-          ) : (
-            <SquareTerminal className="h-3 w-3 shrink-0 text-muted-foreground" />
-          )}
+          ) : null}
           {worktreePath && (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -189,32 +181,13 @@ export function TerminalItem({
         </span>
       )}
 
-      {/* Actions — keep the thread-style overflow pattern, but expose
-       * the two common terminal-specific actions inline. */}
+      {/* Actions — keep the thread-style overflow pattern. */}
       {!editing && (
         <div
           className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity group-hover/terminal:opacity-100 has-[[data-state=open]]:opacity-100"
           onClick={(e) => e.stopPropagation()}
           onKeyDown={(e) => e.stopPropagation()}
         >
-          <button
-            type="button"
-            title="Pop out"
-            aria-label="Pop out"
-            className="inline-flex h-5 w-5 items-center justify-center rounded-md text-sidebar-foreground outline-none hover:bg-sidebar-accent"
-            onClick={onPopout}
-          >
-            <ExternalLink className="h-3 w-3" />
-          </button>
-          <button
-            type="button"
-            title="Close terminal"
-            aria-label="Close terminal"
-            className="inline-flex h-5 w-5 items-center justify-center rounded-md text-sidebar-foreground outline-none hover:bg-sidebar-accent"
-            onClick={onClose}
-          >
-            <X className="h-3 w-3" />
-          </button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button

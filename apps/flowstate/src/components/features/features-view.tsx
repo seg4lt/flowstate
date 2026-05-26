@@ -497,9 +497,9 @@ const FEATURES: FeatureCardProps[] = [
     icon: <Globe className="h-5 w-5" />,
     title: "HTML Preview",
     blurb:
-      "Render an HTML response in a sandboxed preview right beside the chat — perfect for prototypes.",
+      "Render an HTML response in an unrestricted preview right beside the chat — perfect for prototypes.",
     bullets: [
-      "Iframe-isolated so scripts can't escape the preview",
+      "Scripts and browser interactions run without preview sandbox limits",
       "Toggle between source and rendered output",
       "Light and dark backgrounds match the app theme",
     ],
