@@ -996,6 +996,50 @@ export async function installCliStatus(): Promise<InstallCliStatus> {
   };
 }
 
+export interface McpSetupTarget {
+  provider: string;
+  path: string;
+  action: string;
+  detail: string | null;
+}
+
+export interface McpSetupReport {
+  baseUrl: string;
+  executable: string;
+  sessionId: string;
+  targets: McpSetupTarget[];
+}
+
+interface McpSetupTargetWire {
+  provider: string;
+  path: string;
+  action: string;
+  detail: string | null;
+}
+
+interface McpSetupReportWire {
+  base_url: string;
+  executable: string;
+  session_id: string;
+  targets: McpSetupTargetWire[];
+}
+
+/** Register Flowstate MCP in agent CLI configs (same as `flow mcp-setup`). */
+export async function runMcpSetup(): Promise<McpSetupReport> {
+  const wire = await invoke<McpSetupReportWire>("install_mcp");
+  return {
+    baseUrl: wire.base_url,
+    executable: wire.executable,
+    sessionId: wire.session_id,
+    targets: wire.targets.map((t) => ({
+      provider: t.provider,
+      path: t.path,
+      action: t.action,
+      detail: t.detail,
+    })),
+  };
+}
+
 // Re-run a single runtime-provisioning phase ("node" | "claude-sdk"
 // | "copilot-sdk"). Used by the Settings page Retry buttons.
 // Resolves on success; rejects with the error string from Rust on

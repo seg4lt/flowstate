@@ -27,6 +27,7 @@ import {
   getLogDir,
   installCli,
   installCliStatus,
+  runMcpSetup,
   killCaffeinate,
   listBinarySearchPaths,
   refreshBinarySearchPaths,
@@ -1339,6 +1340,7 @@ function CliInstallRow() {
   const [status, setStatus] = React.useState<InstallCliStatus | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState<InstallCliTarget | null>(null);
+  const [mcpBusy, setMcpBusy] = React.useState(false);
   const isWindows = navigator.userAgent.includes("Windows");
 
   const refresh = React.useCallback(async () => {
@@ -1371,6 +1373,29 @@ function CliInstallRow() {
       setError(String(err));
     } finally {
       setBusy(null);
+    }
+  }
+
+  async function handleMcpSetup() {
+    setMcpBusy(true);
+    setError(null);
+    try {
+      const report = await runMcpSetup();
+      const changed = report.targets.filter(
+        (t) => t.action === "written" || t.action === "updated",
+      );
+      const summary =
+        changed.length > 0
+          ? `Updated MCP config for ${changed.map((t) => t.provider).join(", ")}.`
+          : "MCP configs are already up to date.";
+      toast({
+        description: `${summary} Restart terminal CLIs (claude, codex, copilot, opencode) to pick up changes.`,
+        duration: 8000,
+      });
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setMcpBusy(false);
     }
   }
 
@@ -1414,7 +1439,7 @@ function CliInstallRow() {
           size="sm"
           variant="default"
           onClick={() => handleInstall("user_local")}
-          disabled={busy !== null}
+          disabled={busy !== null || mcpBusy}
         >
           {busy === "user_local" && <Loader2 className="animate-spin" />}
           {status?.installed ? "Reinstall for me" : "Install for me"}
@@ -1424,12 +1449,21 @@ function CliInstallRow() {
             size="sm"
             variant="outline"
             onClick={() => handleInstall("system")}
-            disabled={busy !== null}
+            disabled={busy !== null || mcpBusy}
           >
             {busy === "system" && <Loader2 className="animate-spin" />}
             Install system-wide (requires password)
           </Button>
         )}
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => void handleMcpSetup()}
+          disabled={busy !== null || mcpBusy}
+        >
+          {mcpBusy && <Loader2 className="animate-spin" />}
+          Install MCP
+        </Button>
       </div>
 
       {status && status.installed && !status.onPath && (
@@ -2073,7 +2107,7 @@ export function SettingsView() {
           </SettingsGroup>
           <SettingsGroup
             title="Command line"
-            description="Run `flow .` (or `flow <dir>`) from any terminal to open a new thread on a project, using your saved default provider, model, and permission mode."
+            description="Install the `flow` CLI, then Install MCP so terminal agents (claude, codex, copilot, opencode, Cursor) can call Flowstate orchestration tools. Run `flow .` from any terminal to open a thread."
           >
             <CliInstallRow />
           </SettingsGroup>

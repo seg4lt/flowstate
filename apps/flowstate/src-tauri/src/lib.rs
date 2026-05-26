@@ -66,6 +66,7 @@ mod shell_env;
 mod daemon_client;
 mod file_index;
 mod install_cli;
+mod mcp_setup_cmd;
 mod loopback_http;
 mod orphan_scan;
 use daemon_client::DaemonBaseUrl;
@@ -4161,6 +4162,7 @@ pub fn run() {
                         retry_provision_phase,
                         install_cli::install_cli,
                         install_cli::install_cli_status,
+                        mcp_setup_cmd::install_mcp,
                         refresh_binary_search_paths,
                         list_binary_search_paths,
                         quit_app,
