@@ -13,6 +13,7 @@ interface TerminalTabProps {
   isVisible: boolean;
   onTitleChange: (title: string) => void;
   onExit: () => void;
+  onPtyIdChange?: (ptyId: string | null) => void;
   onNotificationChange?: (notification: TerminalNotification) => void;
 }
 
@@ -26,6 +27,7 @@ export function TerminalTab({
   isVisible,
   onTitleChange,
   onExit,
+  onPtyIdChange,
   onNotificationChange,
 }: TerminalTabProps) {
   const wasm = useWasmTerminal();
@@ -40,6 +42,7 @@ export function TerminalTab({
     autoFocus: !isAgentTerminal,
     onTitleChange,
     onExit,
+    onPtyIdChange,
     onNotificationChange,
   });
 

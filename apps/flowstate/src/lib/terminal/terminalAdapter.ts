@@ -52,6 +52,7 @@ export interface FlowstateTerminalAdapterOptions {
   /** Parent pane — used to measure cols/rows (full width), not the wterm grid width. */
   getMeasureContainer?: () => HTMLElement | null;
   onExit: () => void;
+  onPtyIdChange?: (ptyId: PtyId | null) => void;
   onUnread?: () => void;
   onTitle?: (title: string) => void;
   onOscEvents?: (events: TerminalOscEvent[]) => void;
@@ -66,6 +67,7 @@ export class FlowstateTerminalAdapter {
   private readonly write: TerminalWrite;
   private readonly getMeasureContainer?: () => HTMLElement | null;
   private readonly onExit: () => void;
+  private readonly onPtyIdChange?: (ptyId: PtyId | null) => void;
   private readonly onUnread?: () => void;
   private readonly onTitle?: (title: string) => void;
   private readonly onOscEvents?: (events: TerminalOscEvent[]) => void;
@@ -85,6 +87,7 @@ export class FlowstateTerminalAdapter {
     this.write = options.write;
     this.getMeasureContainer = options.getMeasureContainer;
     this.onExit = options.onExit;
+    this.onPtyIdChange = options.onPtyIdChange;
     this.onUnread = options.onUnread;
     this.onTitle = options.onTitle;
     this.onOscEvents = options.onOscEvents;
@@ -163,6 +166,7 @@ export class FlowstateTerminalAdapter {
             return;
           }
           this.ptyId = null;
+          this.onPtyIdChange?.(null);
           this.onExit();
         },
       });
@@ -173,6 +177,7 @@ export class FlowstateTerminalAdapter {
       }
 
       this.ptyId = ptyId;
+      this.onPtyIdChange?.(ptyId);
       this.resizeDebouncer.markApplied(createSize);
 
       const followUp = this.pendingResize ?? createSize;
@@ -344,6 +349,7 @@ export class FlowstateTerminalAdapter {
     this.lifecycleGeneration += 1;
     const id = this.ptyId;
     this.ptyId = null;
+    this.onPtyIdChange?.(null);
     this.terminal = null;
     this.pendingResize = null;
     this.resizeDebouncer.clear();
@@ -383,6 +389,7 @@ export function useFlowstateTerminalAdapter(
     attachTerminalId?: string;
     getMeasureContainer?: () => HTMLElement | null;
     onExit: () => void;
+    onPtyIdChange?: (ptyId: PtyId | null) => void;
     onUnread?: () => void;
     onTitle?: (title: string) => void;
     onOscEvents?: (events: TerminalOscEvent[]) => void;
@@ -407,6 +414,7 @@ export function useFlowstateTerminalAdapter(
         }
       },
       onExit: () => optionsRef.current.onExit(),
+      onPtyIdChange: (ptyId) => optionsRef.current.onPtyIdChange?.(ptyId),
       onUnread: () => optionsRef.current.onUnread?.(),
       onTitle: (title) => optionsRef.current.onTitle?.(title),
       onOscEvents: (events) => optionsRef.current.onOscEvents?.(events),

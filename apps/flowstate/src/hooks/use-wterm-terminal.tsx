@@ -43,6 +43,7 @@ export interface UseWTermTerminalOptions {
   autoFocus?: boolean;
   onTitleChange: (title: string) => void;
   onExit: () => void;
+  onPtyIdChange?: (ptyId: string | null) => void;
   onNotificationChange?: (notification: "loading" | "unread" | "done" | null) => void;
 }
 
@@ -63,6 +64,7 @@ export function useWTermTerminal({
   autoFocus = true,
   onTitleChange,
   onExit,
+  onPtyIdChange,
   onNotificationChange,
 }: UseWTermTerminalOptions): UseWTermTerminalResult {
   const [ready, setReady] = React.useState(false);
@@ -184,6 +186,7 @@ export function useWTermTerminal({
       attachTerminalId,
       getMeasureContainer: () => containerRef.current,
       onExit: () => onExitRef.current(),
+      onPtyIdChange,
       onTitle: (title) => onTitleChangeRef.current(title),
       onOscEvents: (events) => {
         const next = applyOscEventsInOrder(

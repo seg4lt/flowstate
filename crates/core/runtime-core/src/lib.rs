@@ -4282,6 +4282,10 @@ impl RuntimeCore {
         self.terminal_manager.read_raw(terminal_id, offset)
     }
 
+    pub fn read_terminal_transcript(&self, terminal_id: &str) -> Result<String, RuntimeCallError> {
+        Ok(self.terminal_manager.read(terminal_id, 0)?.text)
+    }
+
     pub fn terminal_snapshot(
         &self,
         terminal_id: &str,
@@ -5893,6 +5897,12 @@ mod tests {
             transcript.contains("dispatch:hello"),
             "terminal text was {:?}",
             transcript
+        );
+        let full_transcript = runtime.read_terminal_transcript(&terminal_id).unwrap();
+        assert!(
+            full_transcript.contains("dispatch:hello"),
+            "full transcript was {:?}",
+            full_transcript
         );
 
         let snapshot = runtime

@@ -2364,6 +2364,15 @@ fn pty_write(app: tauri::AppHandle, id: String, data: Vec<u8>) -> Result<(), Str
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn pty_read_transcript(app: tauri::AppHandle, id: String) -> Result<String, String> {
+    app.try_state::<transport_tauri::TauriDaemonState>()
+        .ok_or_else(|| "runtime is not ready".to_string())?
+        .runtime
+        .read_terminal_transcript(&id)
+        .map_err(|e| e.to_string())
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "snake_case")]
 enum PtyPasteOutcome {
@@ -4340,6 +4349,7 @@ pub fn run() {
                         reveal_in_file_manager,
                         pty_open,
                         pty_write,
+                        pty_read_transcript,
                         pty_paste_text,
                         pty_resize,
                         pty_pause,

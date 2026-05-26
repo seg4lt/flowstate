@@ -48,6 +48,8 @@ export interface TerminalTab {
  *  threads, and are closed by the user (not pruned by project). */
 export interface TerminalThread {
   id: string;
+  /** Runtime PTY id backing this terminal, once the renderer has attached. */
+  ptyId?: string;
   /** Project this terminal was opened in, or NO_PROJECT_KEY for General. */
   projectKey: string;
   /** Working directory the shell was started in. */
@@ -105,6 +107,7 @@ type TerminalAction =
   | { type: "prune_sessions"; keep: Set<string> }
   | { type: "open_terminal_thread"; id: string; projectKey: string; cwd: string; title: string; replacedSessionId?: string; sortOrder?: number | null; agentSessionId?: string }
   | { type: "close_terminal_thread"; id: string }
+  | { type: "set_terminal_thread_pty_id"; id: string; ptyId: string | null }
   | { type: "set_terminal_thread_title"; id: string; title: string }
   | { type: "rename_terminal_thread"; id: string; title: string }
   | { type: "set_terminal_thread_notification"; id: string; notification: TerminalNotification };
@@ -408,6 +411,13 @@ function terminalReducer(
       return {
         ...state,
         terminalThreads: state.terminalThreads.filter((t) => t.id !== action.id),
+      };
+    case "set_terminal_thread_pty_id":
+      return {
+        ...state,
+        terminalThreads: state.terminalThreads.map((t) =>
+          t.id === action.id ? { ...t, ptyId: action.ptyId ?? undefined } : t,
+        ),
       };
     case "set_terminal_thread_title":
       return {

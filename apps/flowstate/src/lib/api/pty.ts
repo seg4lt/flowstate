@@ -51,6 +51,10 @@ export function writePty(id: PtyId, data: Uint8Array): Promise<void> {
   return invoke<void>("pty_write", { id, data: Array.from(data) });
 }
 
+export function readPtyTranscript(id: PtyId): Promise<string> {
+  return invoke<string>("pty_read_transcript", { id });
+}
+
 export type PtyPasteOutcome = "text" | "forward_ctrl_v" | "empty";
 
 /** Read OS clipboard and write into the PTY (Tauri native path). */

@@ -43,6 +43,13 @@ export function TerminalThreadsHost() {
               dispatch({ type: "close_terminal_thread", id: thread.id });
               if (isActive) void navigate({ to: "/" });
             }}
+            onPtyIdChange={(ptyId) => {
+              dispatch({
+                type: "set_terminal_thread_pty_id",
+                id: thread.id,
+                ptyId,
+              });
+            }}
             onNotificationChange={(notification) => {
               dispatch({
                 type: "set_terminal_thread_notification",
@@ -63,6 +70,7 @@ function TerminalThreadPanel({
   isActive,
   onTitleChange,
   onExit,
+  onPtyIdChange,
   onNotificationChange,
 }: {
   threadId: string;
@@ -70,6 +78,7 @@ function TerminalThreadPanel({
   isActive: boolean;
   onTitleChange: (title: string) => void;
   onExit: () => void;
+  onPtyIdChange: (ptyId: string | null) => void;
   onNotificationChange: (notification: TerminalNotification) => void;
 }) {
   return (
@@ -88,6 +97,7 @@ function TerminalThreadPanel({
         isVisible={isActive}
         onTitleChange={onTitleChange}
         onExit={onExit}
+        onPtyIdChange={onPtyIdChange}
         onNotificationChange={onNotificationChange}
       />
     </div>

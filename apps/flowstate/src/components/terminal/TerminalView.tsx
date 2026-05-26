@@ -59,7 +59,9 @@ import {
   useEditorChoices,
   type EditorChoice,
 } from "@/lib/editor-commands";
+import { readPtyTranscript } from "@/lib/api/pty";
 import type { AggregatedFileDiff } from "@/lib/git-diff-stream";
+import { useCopy } from "@/hooks/use-copy";
 import { TerminalReviewCommentsBar } from "./terminal-review-comments";
 
 interface TerminalViewProps {
@@ -115,8 +117,10 @@ export function TerminalView({ terminalId }: TerminalViewProps) {
   const splitContainerRef = React.useRef<HTMLDivElement | null>(null);
   const diffPanelRef = React.useRef<DiffPanelHostApi | null>(null);
   const inPopout = React.useMemo(() => isPopoutWindow(), []);
+  const copy = useCopy();
   const showMacTrafficSpacer =
     isMacOS() && (inPopout || sidebarState === "collapsed");
+  const [copyingTranscript, setCopyingTranscript] = React.useState(false);
 
   const [pinned, setPinned] = React.useState<boolean>(() =>
     readPopoutPinPref(),
@@ -157,6 +161,35 @@ export function TerminalView({ terminalId }: TerminalViewProps) {
   }, [terminalId]);
 
   const thread = state.terminalThreads.find((t) => t.id === terminalId);
+
+  const handleCopyTranscript = React.useCallback(async () => {
+    if (!thread) {
+      toast({ description: "Terminal not found.", duration: 3000 });
+      return;
+    }
+    const ptyId =
+      thread.ptyId ?? (thread.id.startsWith("term_") ? thread.id : null);
+    if (!ptyId) {
+      toast({ description: "Terminal is still starting.", duration: 3000 });
+      return;
+    }
+    setCopyingTranscript(true);
+    try {
+      const transcript = await readPtyTranscript(ptyId);
+      if (!transcript) {
+        toast({ description: "Terminal transcript is empty.", duration: 3000 });
+        return;
+      }
+      await copy(transcript, "Terminal transcript copied");
+    } catch (err) {
+      toast({
+        title: "Copy failed",
+        description: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setCopyingTranscript(false);
+    }
+  }, [copy, thread]);
 
   function handleClose() {
     dispatch({ type: "close_terminal_thread", id: terminalId });
@@ -570,9 +603,10 @@ export function TerminalView({ terminalId }: TerminalViewProps) {
           <Button
             variant="outline"
             size="icon-xs"
-            disabled
-            title="Copy thread as markdown is only available on chat threads"
-            aria-label="Copy thread as markdown"
+            onClick={handleCopyTranscript}
+            disabled={!thread || copyingTranscript}
+            title="Copy terminal transcript"
+            aria-label="Copy terminal transcript"
           >
             <Copy className="h-3 w-3" />
           </Button>
