@@ -66,8 +66,8 @@ mod shell_env;
 mod daemon_client;
 mod file_index;
 mod install_cli;
-mod mcp_setup_cmd;
 mod loopback_http;
+mod mcp_setup_cmd;
 mod orphan_scan;
 use daemon_client::DaemonBaseUrl;
 use file_index::{ContentSearchOptions, FileIndexRegistry, ProjectFileListing, SearchTasks};
@@ -96,6 +96,7 @@ use zenui_provider_github_copilot::GitHubCopilotAdapter;
 use zenui_provider_opencode::OpenCodeAdapter;
 
 use std::collections::HashMap;
+use std::sync::mpsc;
 
 /// Cheap "does this filesystem entry exist?" probe. Used by the
 /// chat view to flip a worktree thread into read-only mode when
@@ -914,6 +915,109 @@ struct DiffTasks {
     tasks: Mutex<HashMap<u64, DiffTaskHandle>>,
 }
 
+#[derive(Serialize, Clone)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum WorktreeDiffWatchEvent {
+    Changed,
+    Error { message: String },
+}
+
+struct WorktreeDiffWatchHandle {
+    stop_tx: mpsc::Sender<WorktreeDiffWatchMsg>,
+}
+
+#[derive(Default)]
+struct WorktreeDiffWatchTasks {
+    tasks: Mutex<HashMap<u64, WorktreeDiffWatchHandle>>,
+}
+
+enum WorktreeDiffWatchMsg {
+    Fs(notify::Result<notify::Event>),
+    Stop,
+}
+
+const WORKTREE_DIFF_WATCH_DEBOUNCE_MS: u64 = 350;
+
+fn is_git_metadata_path(path: &Path) -> bool {
+    path.components().any(|component| {
+        matches!(
+            component,
+            std::path::Component::Normal(name) if name == ".git"
+        )
+    })
+}
+
+fn worktree_relative_path(root: &Path, path: &Path) -> Option<String> {
+    let rel = path.strip_prefix(root).ok()?;
+    if rel.as_os_str().is_empty() {
+        return None;
+    }
+    Some(rel.to_string_lossy().replace('\\', "/"))
+}
+
+fn is_git_tracked(root: &Path, rel: &str) -> bool {
+    let root_s = root.to_string_lossy();
+    git_cmd()
+        .args([
+            "-C",
+            root_s.as_ref(),
+            "ls-files",
+            "--error-unmatch",
+            "--",
+            rel,
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
+}
+
+fn is_git_ignored(root: &Path, rel: &str) -> bool {
+    let root_s = root.to_string_lossy();
+    git_cmd()
+        .args(["-C", root_s.as_ref(), "check-ignore", "-q", "--", rel])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
+}
+
+fn is_git_visible_worktree_path(root: &Path, path: &Path) -> bool {
+    if is_git_metadata_path(path) {
+        return false;
+    }
+    let Some(rel) = worktree_relative_path(root, path) else {
+        return false;
+    };
+    // Tracked files should always refresh, even if they now match an
+    // ignore rule. Otherwise, refresh only for files Git would show as
+    // untracked (not ignored).
+    is_git_tracked(root, &rel) || !is_git_ignored(root, &rel)
+}
+
+fn is_relevant_worktree_event(root: &Path, event: &notify::Event) -> bool {
+    use notify::event::{CreateKind, ModifyKind, RemoveKind, RenameMode};
+    use notify::EventKind;
+
+    let kind_relevant = match event.kind {
+        EventKind::Any => true,
+        EventKind::Create(CreateKind::Any | CreateKind::File | CreateKind::Folder) => true,
+        EventKind::Modify(ModifyKind::Any | ModifyKind::Data(_) | ModifyKind::Metadata(_)) => true,
+        EventKind::Modify(ModifyKind::Name(
+            RenameMode::Any | RenameMode::Both | RenameMode::From | RenameMode::To,
+        )) => true,
+        EventKind::Remove(RemoveKind::Any | RemoveKind::File | RemoveKind::Folder) => true,
+        _ => false,
+    };
+    kind_relevant
+        && event
+            .paths
+            .iter()
+            .any(|path| is_git_visible_worktree_path(root, path))
+}
+
 /// Cap for per-file line counting during the fast path. Reading a
 /// 50 MB untracked generated artifact just to show `+N` in the
 /// header would defeat the whole point of Phase 1 being fast.
@@ -1211,6 +1315,115 @@ fn stop_git_diff_summary(tasks: State<'_, DiffTasks>, token: u64) {
         if let Some(mut child) = handle.child.lock().unwrap().take() {
             let _ = child.kill();
         }
+    }
+}
+
+#[tauri::command]
+async fn watch_worktree_diff(
+    app: tauri::AppHandle,
+    path: String,
+    token: u64,
+    on_event: Channel<WorktreeDiffWatchEvent>,
+) {
+    let (tx, rx) = mpsc::channel::<WorktreeDiffWatchMsg>();
+    if let Some(tasks) = app.try_state::<WorktreeDiffWatchTasks>() {
+        tasks.tasks.lock().unwrap().insert(
+            token,
+            WorktreeDiffWatchHandle {
+                stop_tx: tx.clone(),
+            },
+        );
+    }
+
+    let app_for_thread = app.clone();
+    std::thread::spawn(move || {
+        use notify::{Config, RecommendedWatcher, RecursiveMode, Watcher};
+
+        let watch_path = dunce::canonicalize(&path).unwrap_or_else(|_| PathBuf::from(&path));
+        let tx_for_watcher = tx.clone();
+        let mut watcher = match RecommendedWatcher::new(
+            move |res| {
+                let _ = tx_for_watcher.send(WorktreeDiffWatchMsg::Fs(res));
+            },
+            Config::default(),
+        ) {
+            Ok(watcher) => watcher,
+            Err(e) => {
+                let _ = on_event.send(WorktreeDiffWatchEvent::Error {
+                    message: e.to_string(),
+                });
+                if let Some(tasks) = app_for_thread.try_state::<WorktreeDiffWatchTasks>() {
+                    tasks.tasks.lock().unwrap().remove(&token);
+                }
+                return;
+            }
+        };
+
+        if let Err(e) = watcher.watch(&watch_path, RecursiveMode::Recursive) {
+            let _ = on_event.send(WorktreeDiffWatchEvent::Error {
+                message: e.to_string(),
+            });
+            if let Some(tasks) = app_for_thread.try_state::<WorktreeDiffWatchTasks>() {
+                tasks.tasks.lock().unwrap().remove(&token);
+            }
+            return;
+        }
+
+        loop {
+            match rx.recv() {
+                Ok(WorktreeDiffWatchMsg::Stop) | Err(_) => break,
+                Ok(WorktreeDiffWatchMsg::Fs(Err(e))) => {
+                    let _ = on_event.send(WorktreeDiffWatchEvent::Error {
+                        message: e.to_string(),
+                    });
+                }
+                Ok(WorktreeDiffWatchMsg::Fs(Ok(event))) => {
+                    if !is_relevant_worktree_event(&watch_path, &event) {
+                        continue;
+                    }
+                    loop {
+                        match rx
+                            .recv_timeout(Duration::from_millis(WORKTREE_DIFF_WATCH_DEBOUNCE_MS))
+                        {
+                            Ok(WorktreeDiffWatchMsg::Stop)
+                            | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                                if let Some(tasks) =
+                                    app_for_thread.try_state::<WorktreeDiffWatchTasks>()
+                                {
+                                    tasks.tasks.lock().unwrap().remove(&token);
+                                }
+                                return;
+                            }
+                            Ok(WorktreeDiffWatchMsg::Fs(Ok(next_event))) => {
+                                if !is_relevant_worktree_event(&watch_path, &next_event) {
+                                    continue;
+                                }
+                            }
+                            Ok(WorktreeDiffWatchMsg::Fs(Err(e))) => {
+                                let _ = on_event.send(WorktreeDiffWatchEvent::Error {
+                                    message: e.to_string(),
+                                });
+                            }
+                            Err(mpsc::RecvTimeoutError::Timeout) => break,
+                        }
+                    }
+                    let _ = on_event.send(WorktreeDiffWatchEvent::Changed);
+                }
+            }
+        }
+
+        drop(watcher);
+        if let Some(tasks) = app_for_thread.try_state::<WorktreeDiffWatchTasks>() {
+            tasks.tasks.lock().unwrap().remove(&token);
+        }
+    });
+}
+
+#[tauri::command]
+fn stop_worktree_diff_watch(tasks: State<'_, WorktreeDiffWatchTasks>, token: u64) {
+    let handle = tasks.tasks.lock().unwrap().remove(&token);
+    if let Some(handle) = handle {
+        let _ = handle.stop_tx.send(WorktreeDiffWatchMsg::Stop);
     }
 }
 
@@ -3075,6 +3288,7 @@ pub fn run() {
             }
         })
         .manage(DiffTasks::default())
+        .manage(WorktreeDiffWatchTasks::default())
         // Per-worktree fff-search file pickers. Lazily populated on
         // first `list_project_files` call per worktree; the
         // `reindex_project_files` command drops entries (next list
@@ -4105,6 +4319,8 @@ pub fn run() {
                         get_git_diff_file,
                         watch_git_diff_summary,
                         stop_git_diff_summary,
+                        watch_worktree_diff,
+                        stop_worktree_diff_watch,
                         list_project_files,
                         reindex_project_files,
                         list_directory,

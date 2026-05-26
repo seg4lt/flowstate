@@ -127,6 +127,7 @@ export const DiffPanelHost = React.forwardRef<
   }, []);
 
   useDiffRefreshScheduler(refreshDiffs, {
+    path: projectPath,
     enabled: diffSubscriptionActive || open,
   });
 

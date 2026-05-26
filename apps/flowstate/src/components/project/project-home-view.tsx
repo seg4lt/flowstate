@@ -37,6 +37,7 @@ import {
   prefetchProjectFiles,
 } from "@/lib/queries";
 import { useStreamedGitDiffSummary } from "@/lib/git-diff-stream";
+import { useDiffRefreshScheduler } from "@/hooks/useDiffRefreshScheduler";
 import {
   openInEditor,
   removeGitWorktree,
@@ -804,18 +805,10 @@ function WorktreeDiffBody({
     [diffStream.diffs],
   );
   const [style, setStyle] = React.useState<DiffStyle>("split");
-
-  // Refresh on window focus so edits made from the terminal or an
-  // external editor appear without a manual reload. Matches the
-  // refresh-on-focus behavior the project page's header already
-  // assumed for the working-tree diff.
-  React.useEffect(() => {
-    function onFocus() {
-      setRefreshTick((t) => t + 1);
-    }
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, []);
+  useDiffRefreshScheduler(() => setRefreshTick((t) => t + 1), {
+    path: worktreePath,
+    enabled: true,
+  });
 
   return (
     <DiffPanel

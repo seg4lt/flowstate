@@ -25,6 +25,23 @@ const INITIAL_STATE: StreamedDiffSummary = {
   error: null,
 };
 
+function sameDiffs(a: GitFileSummary[], b: GitFileSummary[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const left = a[i]!;
+    const right = b[i]!;
+    if (
+      left.path !== right.path ||
+      left.status !== right.status ||
+      left.additions !== right.additions ||
+      left.deletions !== right.deletions
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 // Streamed replacement for `useQuery(gitDiffSummaryQueryOptions(...))`.
 //
 // Three things the query version couldn't do and we need:
@@ -90,13 +107,18 @@ export function useStreamedGitDiffSummary(
       pendingFlush = false;
       if (cancelled || !phaseOneLanded) return;
       const diffs = Array.from(working.values());
-      setState((prev) => ({
-        diffs,
-        status: prev.status === "done" || prev.status === "error"
-          ? prev.status
-          : "streaming",
-        error: prev.error,
-      }));
+      setState((prev) => {
+        const status =
+          prev.status === "done" || prev.status === "error"
+            ? prev.status
+            : "streaming";
+        if (sameDiffs(prev.diffs, diffs) && prev.status === status) return prev;
+        return {
+          diffs,
+          status,
+          error: prev.error,
+        };
+      });
     };
 
     const scheduleFlush = () => {
@@ -119,10 +141,20 @@ export function useStreamedGitDiffSummary(
           phaseOneLanded = true;
           // Atomic swap: previous committed diffs are replaced in a
           // single render with the new file list.
-          setState({
-            diffs: Array.from(working.values()),
-            status: "streaming",
-            error: null,
+          setState((prev) => {
+            const diffs = Array.from(working.values());
+            if (
+              sameDiffs(prev.diffs, diffs) &&
+              prev.status === "streaming" &&
+              prev.error === null
+            ) {
+              return prev;
+            }
+            return {
+              diffs,
+              status: "streaming",
+              error: null,
+            };
           });
           break;
         }
@@ -156,10 +188,20 @@ export function useStreamedGitDiffSummary(
           // terminal status so the final frame matches the rust-side
           // view of the world.
           const diffs = Array.from(working.values());
-          setState({
-            diffs,
-            status: event.ok ? "done" : "error",
-            error: event.error,
+          setState((prev) => {
+            const status = event.ok ? "done" : "error";
+            if (
+              sameDiffs(prev.diffs, diffs) &&
+              prev.status === status &&
+              prev.error === event.error
+            ) {
+              return prev;
+            }
+            return {
+              diffs,
+              status,
+              error: event.error,
+            };
           });
           break;
         }

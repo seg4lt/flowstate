@@ -1522,6 +1522,7 @@ dependencies = [
  "globset",
  "ignore",
  "libc",
+ "notify",
  "portable-pty",
  "reqwest 0.12.28",
  "resvg",

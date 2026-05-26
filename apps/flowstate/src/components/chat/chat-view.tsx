@@ -871,10 +871,6 @@ export function ChatView({ sessionId }: { sessionId: string }) {
     return CODE_VIEW_DEFAULT_WIDTH;
   });
 
-  useDiffRefreshScheduler(refreshDiffs, {
-    enabled: diffSubscriptionActive || diffOpen,
-  });
-
   // Single toggle handler for the diff pane, shared by the header
   // button and the global ⌘⇧D shortcut. Encapsulates everything that
   // happens on "open": activating the streamed-diff subscription,
@@ -1131,6 +1127,10 @@ export function ChatView({ sessionId }: { sessionId: string }) {
     if (!session?.projectId) return null;
     return state.projects.find((p) => p.projectId === session.projectId)?.path ?? null;
   }, [session?.projectId, state.projects]);
+  useDiffRefreshScheduler(refreshDiffs, {
+    path: projectPath,
+    enabled: diffSubscriptionActive || diffOpen,
+  });
   // Worktree threads live under their own SDK project whose path is
   // the worktree folder. The "parent" is the main repo's SDK project
   // — what the user perceives as the one project in the sidebar. If

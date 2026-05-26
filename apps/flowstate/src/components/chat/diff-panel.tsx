@@ -60,8 +60,105 @@ type CacheEntry =
       beforeHash: string;
       afterHash: string;
       refreshKey: number;
+      refreshingKey?: number;
+      staleError?: string;
     }
   | { kind: "error"; message: string; refreshKey: number };
+
+interface ScrollAnchor {
+  path: string | null;
+  offsetTop: number;
+  scrollTop: number;
+  pathIndex: number;
+  paths: string[];
+}
+
+function captureScrollAnchor(scroller: HTMLElement | null): ScrollAnchor | null {
+  if (!scroller) return null;
+  const paths = Array.from(
+    scroller.querySelectorAll<HTMLElement>("section[data-diff-path]"),
+  );
+  const scrollerRect = scroller.getBoundingClientRect();
+  const firstVisible = paths.find((section) => {
+    const rect = section.getBoundingClientRect();
+    return rect.bottom > scrollerRect.top + 1 && rect.top < scrollerRect.bottom;
+  });
+  if (!firstVisible) {
+    return {
+      path: null,
+      offsetTop: 0,
+      scrollTop: scroller.scrollTop,
+      pathIndex: -1,
+      paths: paths.map((section) => section.dataset.diffPath ?? ""),
+    };
+  }
+  return {
+    path: firstVisible.dataset.diffPath ?? null,
+    offsetTop: firstVisible.getBoundingClientRect().top - scrollerRect.top,
+    scrollTop: scroller.scrollTop,
+    pathIndex: paths.indexOf(firstVisible),
+    paths: paths.map((section) => section.dataset.diffPath ?? ""),
+  };
+}
+
+function findSectionByPath(
+  scroller: HTMLElement,
+  path: string,
+): HTMLElement | null {
+  return (
+    Array.from(
+      scroller.querySelectorAll<HTMLElement>("section[data-diff-path]"),
+    ).find((section) => section.dataset.diffPath === path) ?? null
+  );
+}
+
+function findFallbackAnchorSection(
+  scroller: HTMLElement,
+  anchor: ScrollAnchor,
+): HTMLElement | null {
+  const sections = Array.from(
+    scroller.querySelectorAll<HTMLElement>("section[data-diff-path]"),
+  );
+  if (sections.length === 0) return null;
+  const currentPaths = new Set(
+    sections.map((section) => section.dataset.diffPath ?? ""),
+  );
+  for (let i = anchor.pathIndex + 1; i < anchor.paths.length; i++) {
+    const path = anchor.paths[i];
+    if (currentPaths.has(path)) return findSectionByPath(scroller, path);
+  }
+  for (let i = anchor.pathIndex - 1; i >= 0; i--) {
+    const path = anchor.paths[i];
+    if (currentPaths.has(path)) return findSectionByPath(scroller, path);
+  }
+  return sections[Math.min(Math.max(anchor.pathIndex, 0), sections.length - 1)];
+}
+
+function restoreScrollAnchor(
+  scroller: HTMLElement | null,
+  anchor: ScrollAnchor | null,
+): void {
+  if (!scroller || !anchor) return;
+  const maxScrollTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+  if (!anchor.path) {
+    scroller.scrollTop = Math.min(anchor.scrollTop, maxScrollTop);
+    return;
+  }
+  const section =
+    findSectionByPath(scroller, anchor.path) ??
+    findFallbackAnchorSection(scroller, anchor);
+  if (!section) {
+    scroller.scrollTop = Math.min(anchor.scrollTop, maxScrollTop);
+    return;
+  }
+  const scrollerRect = scroller.getBoundingClientRect();
+  const sectionRect = section.getBoundingClientRect();
+  const delta = sectionRect.top - scrollerRect.top - anchor.offsetTop;
+  scroller.scrollTop = Math.min(
+    Math.max(0, scroller.scrollTop + delta),
+    maxScrollTop,
+  );
+}
 
 // All-files-expanded layout with lazy mounting:
 //   * Every changed file shows up immediately as a sticky header
@@ -98,11 +195,16 @@ export function DiffPanel({
   // cacheVersion is NOT a dep of `ensureLoaded` so bumping it
   // doesn't recreate the callback and cascade re-renders everywhere.
   const cacheRef = React.useRef<Map<string, CacheEntry>>(new Map());
-  const [, setCacheVersion] = React.useState(0);
+  const [cacheVersion, setCacheVersion] = React.useState(0);
   const bumpCacheVersion = React.useCallback(
     () => setCacheVersion((v) => v + 1),
     [],
   );
+  const scrollRootRef = React.useRef<HTMLDivElement | null>(null);
+  const pendingAnchorRef = React.useRef<ScrollAnchor | null>(null);
+  const captureCurrentAnchor = React.useCallback(() => {
+    pendingAnchorRef.current = captureScrollAnchor(scrollRootRef.current);
+  }, []);
 
   // Stable-ish fetch entry point. Identity changes only when
   // `projectPath` or `refreshKey` changes, which is exactly when we
@@ -119,8 +221,20 @@ export function DiffPanel({
       ) {
         return;
       }
-      cacheRef.current.set(path, { kind: "loading", refreshKey });
-      bumpCacheVersion();
+      if (existing?.kind === "ready") {
+        if (existing.refreshingKey === refreshKey) return;
+        cacheRef.current.set(path, {
+          ...existing,
+          refreshingKey: refreshKey,
+          staleError: undefined,
+        });
+        // Keep the ready diff mounted while refreshing. The re-render only
+        // records refresh state; it does not collapse content to a spinner.
+        bumpCacheVersion();
+      } else {
+        cacheRef.current.set(path, { kind: "loading", refreshKey });
+        bumpCacheVersion();
+      }
 
       getGitDiffFile(projectPath, path)
         .then((contents) => {
@@ -128,7 +242,16 @@ export function DiffPanel({
           // flight, a newer ensureLoaded has already taken over —
           // drop the stale result rather than clobbering it.
           const current = cacheRef.current.get(path);
-          if (current && current.refreshKey > refreshKey) return;
+          if (current?.kind === "loading" && current.refreshKey !== refreshKey) {
+            return;
+          }
+          if (
+            current?.kind === "ready" &&
+            current.refreshKey !== refreshKey &&
+            current.refreshingKey !== refreshKey
+          ) {
+            return;
+          }
           cacheRef.current.set(path, {
             kind: "ready",
             contents,
@@ -145,7 +268,25 @@ export function DiffPanel({
         })
         .catch((err) => {
           const current = cacheRef.current.get(path);
-          if (current && current.refreshKey > refreshKey) return;
+          if (current?.kind === "loading" && current.refreshKey !== refreshKey) {
+            return;
+          }
+          if (
+            current?.kind === "ready" &&
+            current.refreshKey !== refreshKey &&
+            current.refreshingKey !== refreshKey
+          ) {
+            return;
+          }
+          if (current?.kind === "ready") {
+            cacheRef.current.set(path, {
+              ...current,
+              refreshingKey: undefined,
+              staleError: String(err),
+            });
+            bumpCacheVersion();
+            return;
+          }
           cacheRef.current.set(path, {
             kind: "error",
             message: String(err),
@@ -159,6 +300,18 @@ export function DiffPanel({
 
   const fileCount = diffs.length;
   const isStreaming = streamStatus === "streaming";
+  const pathSignature = React.useMemo(
+    () => diffs.map((diff) => diff.path).join("\0"),
+    [diffs],
+  );
+
+  React.useLayoutEffect(() => {
+    restoreScrollAnchor(scrollRootRef.current, pendingAnchorRef.current);
+    pendingAnchorRef.current = null;
+    return () => {
+      pendingAnchorRef.current = captureScrollAnchor(scrollRootRef.current);
+    };
+  }, [pathSignature, cacheVersion]);
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
@@ -234,7 +387,11 @@ export function DiffPanel({
         </div>
       </header>
 
-      <div className="min-h-0 min-w-0 flex-1 overflow-auto">
+      <div
+        ref={scrollRootRef}
+        className="min-h-0 min-w-0 flex-1 overflow-auto"
+        onScroll={captureCurrentAnchor}
+      >
         {fileCount === 0 ? (
           <div className="flex h-full items-center justify-center px-4 text-center text-xs text-muted-foreground">
             No changes in this session yet.

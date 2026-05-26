@@ -158,6 +158,10 @@ globset = "0.4.18"
 # the gitignore-aware walker for its single-level reads). The picker
 # and content search go through fff-search now.
 ignore = "0.4"
+# Dedicated worktree watcher for diff refresh. Kept separate from
+# fff-search's internal watcher so diff UI refresh does not couple to
+# search/index implementation details.
+notify = "8.2.0"
 
 # Move-to-trash for the /code file tree's "Move to trash" context-menu
 # action. Recoverable via the OS trash so a misclick doesn't lose work.

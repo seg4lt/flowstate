@@ -438,6 +438,38 @@ export function watchGitDiffSummary(
   };
 }
 
+export type WorktreeDiffWatchEvent =
+  | { kind: "changed" }
+  | { kind: "error"; message: string };
+
+let nextWorktreeDiffWatchToken = 1;
+function allocWorktreeDiffWatchToken(): number {
+  const t = nextWorktreeDiffWatchToken;
+  nextWorktreeDiffWatchToken += 1;
+  return t;
+}
+
+export interface WorktreeDiffWatchSubscription {
+  token: number;
+  stop: () => void;
+}
+
+export function watchWorktreeDiff(
+  path: string,
+  onEvent: (event: WorktreeDiffWatchEvent) => void,
+): WorktreeDiffWatchSubscription {
+  const token = allocWorktreeDiffWatchToken();
+  const channel = new Channel<WorktreeDiffWatchEvent>();
+  channel.onmessage = onEvent;
+  void invoke("watch_worktree_diff", { path, token, onEvent: channel });
+  return {
+    token,
+    stop: () => {
+      void invoke("stop_worktree_diff_watch", { token });
+    },
+  };
+}
+
 // Snapshot of the per-worktree file index returned by
 // `list_project_files`. Mirrors the Rust `ProjectFileListing` struct
 // (camelCase from serde's `rename_all = "camelCase"`).
