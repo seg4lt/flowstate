@@ -478,6 +478,15 @@ fn platform_fallbacks(name: &str) -> Vec<PathBuf> {
             paths.push(PathBuf::from(&home).join(".bun").join("bin").join(name));
             // ~/.volta/bin — Volta on POSIX.
             paths.push(PathBuf::from(&home).join(".volta").join("bin").join(name));
+            // mise shims — active tool versions (node, copilot, …).
+            paths.push(
+                PathBuf::from(&home)
+                    .join(".local")
+                    .join("share")
+                    .join("mise")
+                    .join("shims")
+                    .join(name),
+            );
             // Custom npm prefix some setups use to avoid `sudo npm`.
             paths.push(
                 PathBuf::from(&home)
@@ -654,6 +663,7 @@ mod tests {
                 "homebrew",
                 "pnpm",
                 ".yarn",
+                "mise",
             ] {
                 assert!(
                     combined.contains(needle),

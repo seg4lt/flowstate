@@ -13,5 +13,16 @@ export function useWasmTerminal(): boolean {
 }
 
 export function getTerminalRenderer(): TerminalRenderer {
-  return import.meta.env.VITE_TERMINAL_RENDERER === "wterm" ? "wterm" : "xterm";
+  const explicit = import.meta.env.VITE_TERMINAL_RENDERER;
+  if (explicit === "wterm" || explicit === "xterm") {
+    return explicit;
+  }
+  // WASM uses the Ghostty VT (@wterm/dom), which supports alternate-screen
+  // TUIs and the Kitty keyboard protocol. xterm.js does not — interactive
+  // `copilot` / `claude` enable enhanced keyboard mode and input breaks there
+  // even though `copilot --help` (non-interactive) still works.
+  if (getTerminalBackend() === "wasm") {
+    return "wterm";
+  }
+  return "xterm";
 }

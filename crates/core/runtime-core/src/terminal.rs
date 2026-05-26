@@ -94,9 +94,19 @@ impl TerminalManager {
             })
             .map_err(internal)?;
 
-        let command = normalize_shell_command(request.command).unwrap_or_else(default_shell);
+        let command = normalize_shell_command(request.command.clone())
+            .unwrap_or_else(default_shell);
         let mut cmd = CommandBuilder::new(&command);
-        cmd.args(request.args.iter().map(String::as_str));
+        let mut args: Vec<String> = if should_spawn_as_login_shell(&request, &command) {
+            login_shell_args_for(&command)
+                .iter()
+                .map(|s| (*s).to_string())
+                .chain(request.args.iter().cloned())
+                .collect()
+        } else {
+            request.args.clone()
+        };
+        cmd.args(args.iter().map(String::as_str));
         let cwd = request
             .cwd
             .filter(|s| !s.is_empty())
@@ -767,7 +777,13 @@ fn insert_terminal_env(cmd: &mut CommandBuilder) {
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
     cmd.env("FLOWSTATE_TERM", "true");
-    cmd.env("TERM_PROGRAM", "Ghostty");
+    // Do not advertise Ghostty/Kitty here — the default frontend renderer
+    // was xterm.js, which cannot answer Kitty keyboard queries. Interactive
+    // CLIs (`copilot`, `claude`, …) then enable enhanced keyboard mode and
+    // every key (including Enter) stops working. The WASM renderer uses
+    // Ghostty VT and handles those sequences; identify as flowstate so
+    // apps do not assume capabilities the webview may not provide.
+    cmd.env("TERM_PROGRAM", "flowstate");
     cmd.env("TERM_PROGRAM_VERSION", "flowstate");
     cmd.env("ConEmuANSI", "ON");
 }
@@ -780,6 +796,40 @@ fn default_shell() -> String {
             "/bin/sh".to_string()
         }
     })
+}
+
+/// Use the user's login shell (same as Terminal.app / VS Code) so
+/// `.zprofile` / `.profile` / mise / nvm / Homebrew run before the
+/// first prompt — not just `.zshrc` on a non-login interactive shell.
+fn should_spawn_as_login_shell(request: &TerminalOpenRequest, resolved_shell: &str) -> bool {
+    if !request.args.is_empty() {
+        return false;
+    }
+    match request
+        .command
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        None => true,
+        Some(cmd) if normalize_shell_command(Some(cmd.to_string())).is_none() => true,
+        Some(cmd) if shell_basename(cmd) == shell_basename(resolved_shell) => true,
+        _ => false,
+    }
+}
+
+fn shell_basename(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+fn login_shell_args_for(shell: &str) -> &'static [&'static str] {
+    if cfg!(windows) {
+        return &[];
+    }
+    match shell_basename(shell) {
+        "fish" => &["--login"],
+        _ => &["-l"],
+    }
 }
 
 /// Agents often send `\\r\\n` as four literal characters in JSON. Decode
@@ -944,6 +994,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn login_shell_args_for_posix_shells() {
+        assert_eq!(login_shell_args_for("/bin/zsh"), &["-l"]);
+        assert_eq!(login_shell_args_for("/opt/homebrew/bin/fish"), &["--login"]);
+    }
+
+    #[test]
+    fn should_use_login_shell_for_default_user_terminal() {
+        let req = TerminalOpenRequest {
+            cwd: None,
+            command: None,
+            args: vec![],
+            env: BTreeMap::new(),
+            cols: None,
+            rows: None,
+            visible: true,
+            agent_writable: false,
+            owner: "user".into(),
+        };
+        assert!(should_spawn_as_login_shell(&req, "/bin/zsh"));
+    }
+
+    #[test]
+    fn should_not_add_login_flags_when_args_present() {
+        let req = TerminalOpenRequest {
+            cwd: None,
+            command: None,
+            args: vec!["-lc".into(), "echo hi".into()],
+            env: BTreeMap::new(),
+            cols: None,
+            rows: None,
+            visible: true,
+            agent_writable: true,
+            owner: "agent".into(),
+        };
+        assert!(!should_spawn_as_login_shell(&req, "/bin/zsh"));
+    }
+
+    #[test]
     fn parser_strips_ansi_and_tracks_osc_activity_across_chunks() {
         let mut parser = TerminalOutputParser::default();
         let first = parser.feed(b"\x1b]9;4;3\x07hello \x1b[31mred");
@@ -1006,7 +1094,7 @@ mod tests {
         }
 
         assert!(
-            transcript.contains("Ghostty|flowstate|ON"),
+            transcript.contains("flowstate|flowstate|ON"),
             "terminal env missing agent notification markers:\n{transcript}"
         );
     }

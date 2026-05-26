@@ -33,12 +33,12 @@
 //! window is invisible. Terminal-launched processes (the whole dev
 //! loop plus anyone who starts the app from an already-warm shell)
 //! inherit a rich PATH for free, so the probe is pure waste in that
-//! case. `path_already_rich()` is the portable fast-path check: if
-//! PATH contains any entry under the user's home directory, we were
-//! launched from a shell (or from a Windows GUI, which always
-//! inherits the full user env) and the probe is skipped entirely.
-//! Bare launchd/systemd launches never populate PATH with home
-//! entries, so the inverse reliably catches "we need to probe".
+//! case. `path_already_rich()` is the portable fast-path check: skip
+//! the probe only when PATH already looks like a fully-configured
+//! shell (home-dir entries plus common tool-manager dirs). A partial
+//! GUI PATH that only adds `~/.local/bin` must not skip hydration.
+//! The integrated terminal uses a login `$SHELL` separately — see
+//! `runtime-core` `terminal.rs`.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -56,7 +56,7 @@ pub fn hydrate_from_login_shell() {
     if path_already_rich() {
         tracing::debug!(
             path = ?std::env::var_os("PATH"),
-            "PATH already contains a home-dir entry; skipping login-shell env probe",
+            "PATH already looks like a full shell PATH; skipping login-shell env probe",
         );
         return;
     }
@@ -70,16 +70,34 @@ pub fn hydrate_from_login_shell() {
 /// Portable "PATH already looks rich" check.
 ///
 /// A bare launchd / systemd / .desktop launch on Unix gets a PATH
-/// like `/usr/bin:/bin:/usr/sbin:/sbin` — exclusively system dirs,
-/// never anything under the user's home. Every shell rc file in
-/// common use adds at least one `$HOME/...` entry (`.cargo/bin`,
-/// `.local/bin`, `.bun/bin`, `.rbenv/shims`, `.nvm/versions/.../bin`,
-/// `go/bin`, …), so "PATH contains a home-dir entry" is a reliable
-/// one-signal test for "we were launched from a terminal (or a
-/// Windows GUI, which always inherits the full user PATH) and the
-/// expensive login-shell probe would just rediscover what we
-/// already have".
+/// like `/usr/bin:/bin:/usr/sbin:/sbin` — exclusively system dirs.
+/// Some GUI launches add a single `$HOME/...` entry (e.g.
+/// `~/.local/bin`) without Homebrew, mise, or nvm dirs, which is
+/// enough to fool a naive "any home path?" test but not enough to
+/// run `copilot`. Require both a home-dir entry (terminal / Windows
+/// GUI launch) and at least one curated CLI directory before skipping
+/// the expensive login-shell probe.
 fn path_already_rich() -> bool {
+    path_has_home_dir_entry() && path_has_tool_manager_dirs()
+}
+
+fn path_has_tool_manager_dirs() -> bool {
+    let Some(path) = std::env::var_os("PATH") else {
+        return false;
+    };
+    std::env::split_paths(&path).any(|entry| {
+        let s = entry.to_string_lossy();
+        s.ends_with("homebrew/bin")
+            || s.ends_with("linuxbrew/bin")
+            || s.ends_with("mise/shims")
+            || s.ends_with(".volta/bin")
+            || s.ends_with(".fnm/aliases/default/bin")
+            || s.ends_with("\\npm")
+            || s.ends_with("/npm")
+    })
+}
+
+fn path_has_home_dir_entry() -> bool {
     // `USERPROFILE` is the Windows equivalent of `HOME`. Fall back
     // to it so the same helper works on Windows without a cfg gate.
     let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) else {
