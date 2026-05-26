@@ -44,9 +44,12 @@ if (!hostMatch) {
 const hostTriple = hostMatch[1].trim();
 const exeSuffix = hostTriple.includes("windows") ? ".exe" : "";
 
-// Profile: debug for `tauri dev`, release for `tauri build` (set via
-// STAGE_FLOW_PROFILE in tauri.conf.json's beforeBuildCommand).
-const profile = process.env.STAGE_FLOW_PROFILE === "release" ? "release" : "debug";
+// Profile: debug for `tauri dev`, release for `tauri build` (pass
+// `--release`, or set STAGE_FLOW_PROFILE=release for shell callers).
+const profile =
+  process.argv.includes("--release") || process.env.STAGE_FLOW_PROFILE === "release"
+    ? "release"
+    : "debug";
 const releaseFlag = profile === "release" ? " --release" : "";
 
 console.log(
