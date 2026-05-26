@@ -110,7 +110,10 @@ pub fn capability_tools() -> Vec<AgentCapabilityTool> {
             description: "Create a brand-new flowstate session (optionally in a different project) \
                 with an initial user message, and block until that session produces its next \
                 assistant reply. Returns the new session's id and the reply text. Use when you \
-                want to delegate a self-contained task and wait for the result.",
+                want to delegate a self-contained task and wait for the result. \
+                Do NOT use when the user mentions a terminal in any way — use terminal_open, \
+                terminal_write, terminal_read, etc. instead (real PTY the user can see and type in). \
+                Spawn is for headless Flowstate chat sessions only, not shell/CLI work in a terminal.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -120,7 +123,11 @@ pub fn capability_tools() -> Vec<AgentCapabilityTool> {
                     },
                     "provider": {
                         "type": "string",
-                        "description": format!("Provider kind: {}. Omit to inherit the caller's provider.", provider_kind_description_list()),
+                        "description": format!(
+                            "Headless Flowstate session provider: {}. Omit to inherit the caller's provider. \
+                            If the user said 'terminal', do not use spawn — use terminal_* tools.",
+                            provider_kind_description_list()
+                        ),
                         "enum": provider_kind_tags()
                     },
                     "model": {
@@ -156,13 +163,19 @@ pub fn capability_tools() -> Vec<AgentCapabilityTool> {
             description: "Create a brand-new flowstate session with an initial user message, \
                 and return its session id immediately without waiting for a reply. Use this \
                 when you want to start a peer running in the background; poll for its reply \
-                with the poll tool.",
+                with the poll tool. \
+                Do NOT use when the user mentions a terminal — use terminal_* tools for any \
+                shell, CLI, or command-line work the user should see or interact with.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "project_id": { "type": "string" },
                     "provider": {
                         "type": "string",
+                        "description": format!(
+                            "Headless session provider: {}. If the user said 'terminal', use terminal_* tools instead.",
+                            provider_kind_description_list()
+                        ),
                         "enum": provider_kind_tags()
                     },
                     "model": { "type": "string" },
@@ -342,7 +355,8 @@ pub fn capability_tools() -> Vec<AgentCapabilityTool> {
                 `base_project_id`, then spawn a new session inside it with `initial_message`. \
                 If `await_reply` is true, blocks until the new session produces its first \
                 assistant reply (same contract as spawn_and_await). Returns the worktree \
-                metadata and the new session id.",
+                metadata and the new session id. \
+                Do NOT use when the user mentions a terminal — use terminal_* tools in the worktree cwd instead.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -378,17 +392,30 @@ pub fn capability_tools() -> Vec<AgentCapabilityTool> {
         },
         AgentCapabilityTool {
             name: "terminal_list",
-            description: "List backend-owned terminal sessions visible to agents, including cwd, command, running state, activity state, transcript offset, and whether agent writes are allowed.",
+            description: "List backend-owned PTY terminal sessions. RULE: whenever the user mentions \
+                'terminal' (in any phrasing), use terminal_* tools — not spawn/send. Each session is \
+                a real shell in the sidebar the user can type into. Returns cwd, command, running state, \
+                activity state, transcript offset, and whether agent writes are allowed.",
             input_schema: json!({ "type": "object", "properties": {} }),
         },
         AgentCapabilityTool {
             name: "terminal_open",
-            description: "Open a backend-owned PTY terminal in the user's login shell ($SHELL). Omit `command` to use the default shell — do not pass `bash` unless you need bash specifically. Set `cwd` to the target project directory. The UI registers a sidebar terminal under that project.",
+            description: "Open a real PTY terminal the user can interact with in the Flowstate sidebar. \
+                RULE: if the user mentions 'terminal' in any way, use terminal_* tools (this tool first) — \
+                never spawn/send for that request. Use for ANY shell command or interactive CLI: plain \
+                shell, codex, claude, copilot, opencode, npm, git, vim, etc. Set `cwd` to the project \
+                directory. Omit `command` for a login shell; pass `command` + `args` to launch a program. \
+                Spawn tools create headless Flowstate chat sessions, not visible terminals. After opening, \
+                use terminal_write (submit=true to run commands) and terminal_read / terminal_snapshot / \
+                terminal_await for output.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "cwd": { "type": "string" },
-                    "command": { "type": "string", "description": "Optional. Omit for the user's default login shell." },
+                    "command": {
+                        "type": "string",
+                        "description": "Program to run in the PTY (any CLI or shell command). Omit only for a plain login shell."
+                    },
                     "args": { "type": "array", "items": { "type": "string" } },
                     "env": { "type": "object", "additionalProperties": { "type": "string" } },
                     "cols": { "type": "integer", "minimum": 1, "maximum": 1000 },
@@ -400,15 +427,24 @@ pub fn capability_tools() -> Vec<AgentCapabilityTool> {
         },
         AgentCapabilityTool {
             name: "terminal_write",
-            description: "Write text to a terminal's stdin. To submit a command/message, set submit=true or include a trailing newline in text. To insert a newline without submitting, set submit=false and include \\n in text. Also accepts \\r or \\r\\n for raw Enter. User-owned terminals require explicit write permission or agent_writable=true.",
+            description: "Write text to a PTY terminal's stdin — the primary way to run commands when \
+                the user asked for terminal use. Run shell commands, answer prompts, drive TUIs. The user \
+                can also type in the same terminal. Almost always set submit=true when sending a complete \
+                command line so Enter is pressed and the shell runs it. Use submit=false only when you \
+                need a newline inside the input without executing yet (multi-line paste, partial line). \
+                You may also embed \\r or \\r\\n in text for raw Enter. User-owned terminals require \
+                explicit write permission or agent_writable=true on terminal_open.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "terminal_id": { "type": "string" },
-                    "text": { "type": "string" },
+                    "text": {
+                        "type": "string",
+                        "description": "Bytes to send to stdin. Use C-style escapes (\\n, \\r, \\t) as needed. Do not rely on a trailing newline alone — set submit explicitly."
+                    },
                     "submit": {
                         "type": "boolean",
-                        "description": "true presses Enter after text. false preserves \\n as newline-only input. Omit for legacy behavior: trailing \\n is treated as Enter."
+                        "description": "REQUIRED IN PRACTICE — controls Enter after text. true: append \\r so the shell/TUI executes the line (use for commands like 'ls', 'codex', 'git status'). false: \\n stays a newline only, no Enter (use for multi-line input before submit). If omitted, legacy rule applies: a trailing \\n in text is converted to Enter — prefer explicit true/false to avoid ambiguity."
                     }
                 },
                 "required": ["terminal_id", "text"]
@@ -416,7 +452,10 @@ pub fn capability_tools() -> Vec<AgentCapabilityTool> {
         },
         AgentCapabilityTool {
             name: "terminal_read",
-            description: "Read cleaned terminal transcript text from a byte offset. The transcript deduplicates TUI scroll redraws. Always advance using next_offset; do not re-read earlier offsets unless debugging.",
+            description: "Read cleaned transcript text from a PTY session (shell output, CLI stdout). \
+                The transcript deduplicates TUI scroll redraws. Always advance using next_offset; do not \
+                re-read earlier offsets unless debugging. Pair with terminal_write + submit=true to run \
+                commands, then terminal_await or poll this offset for new output.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -428,7 +467,9 @@ pub fn capability_tools() -> Vec<AgentCapabilityTool> {
         },
         AgentCapabilityTool {
             name: "terminal_await",
-            description: "Wait until a terminal emits more transcript text, changes activity state, exits, or the timeout expires.",
+            description: "Block until a PTY emits more transcript text, changes activity state (e.g. \
+                interactive CLI waiting for approval), exits, or timeout. Use after terminal_write with \
+                submit=true when a command or interactive CLI needs time to produce output.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -441,7 +482,9 @@ pub fn capability_tools() -> Vec<AgentCapabilityTool> {
         },
         AgentCapabilityTool {
             name: "terminal_snapshot",
-            description: "Read the current rendered terminal screen and scrollback context from the backend VT model. Prefer this over terminal_read for full-screen TUI apps such as Codex, Copilot, Claude, fzf, vim, and similar redraw-heavy programs.",
+            description: "Read the current rendered PTY screen and scrollback from the VT model. Prefer \
+                this over terminal_read for full-screen TUIs (agent CLIs, fzf, vim, etc.) running in a \
+                terminal_open session — not Flowstate spawn sessions.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -452,7 +495,7 @@ pub fn capability_tools() -> Vec<AgentCapabilityTool> {
         },
         AgentCapabilityTool {
             name: "terminal_kill",
-            description: "Kill a backend-owned terminal process.",
+            description: "Kill the process in a backend-owned PTY terminal (stops the CLI or shell session).",
             input_schema: json!({
                 "type": "object",
                 "properties": {

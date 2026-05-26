@@ -277,8 +277,9 @@ pub enum RuntimeCall {
     TerminalWrite {
         terminal_id: String,
         text: String,
-        /// When true, send Enter (`\r`) after `text` to submit a line. When false,
-        /// `\n` in `text` (or `\\n` escapes) inserts a newline only.
+        /// When true, append Enter (`\r`) after `text` so the shell/TUI runs the line.
+        /// When false, `\n` in `text` (or `\\n` escapes) is newline-only input.
+        /// Prefer setting this explicitly on every write; omit only for legacy trailing-`\n` behavior.
         #[serde(default)]
         submit: Option<bool>,
     },
