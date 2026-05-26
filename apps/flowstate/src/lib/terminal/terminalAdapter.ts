@@ -277,25 +277,37 @@ export class FlowstateTerminalAdapter {
     const element = this.terminal?.element;
     const container = this.getMeasureContainer?.() ?? null;
     const rect = element?.getBoundingClientRect();
-    const measured =
-      element && this.terminal?.measureResize !== false && container
-        ? (measureTerminalGrid(container, element, { cols, rows }) ??
-          measureTerminalDimensions(element, { cols, rows }))
-        : element && this.terminal?.measureResize !== false
-          ? measureTerminalDimensions(element, { cols, rows })
-          : {
-              cols,
-              rows,
-              pixelWidth: rect ? Math.floor(rect.width) : 0,
-              pixelHeight: rect ? Math.floor(rect.height) : 0,
-            };
 
-    const request: ResizeRequest = {
-      cols: measured.cols,
-      rows: measured.rows,
-      pixelWidth: measured.pixelWidth,
-      pixelHeight: measured.pixelHeight,
-    };
+    // WTerm: the React hook already ran measureTerminalGrid + viewport fitting.
+    // Re-measuring here over-estimates rows and clips the last line on the PTY.
+    const request: ResizeRequest =
+      this.terminal?.measureResize === false
+        ? {
+            cols,
+            rows,
+            pixelWidth: rect ? Math.floor(rect.width) : 0,
+            pixelHeight: element?.clientHeight ?? (rect ? Math.floor(rect.height) : 0),
+          }
+        : (() => {
+            const measured =
+              element && container
+                ? (measureTerminalGrid(container, element, { cols, rows }) ??
+                  measureTerminalDimensions(element, { cols, rows }))
+                : element
+                  ? measureTerminalDimensions(element, { cols, rows })
+                  : {
+                      cols,
+                      rows,
+                      pixelWidth: rect ? Math.floor(rect.width) : 0,
+                      pixelHeight: rect ? Math.floor(rect.height) : 0,
+                    };
+            return {
+              cols: measured.cols,
+              rows: measured.rows,
+              pixelWidth: measured.pixelWidth,
+              pixelHeight: measured.pixelHeight,
+            };
+          })();
 
     if (this.ptyId == null) {
       this.pendingResize = request;

@@ -5,6 +5,9 @@ import { useTheme } from "@/hooks/use-theme";
 import {
   measureTerminalGrid,
   prepareTerminalElement,
+  resetTerminalViewportScroll,
+  rowsAfterViewportOverflowCheck,
+  type TerminalDimensions,
 } from "@/lib/terminal/resizeSync";
 import {
   captureTerminalScroll,
@@ -151,7 +154,7 @@ export function useWTermTerminal({
   }, [isVisible]);
 
   const applyGridResize = React.useCallback(
-    (wt: WTerm): { cols: number; rows: number } | null => {
+    (wt: WTerm): TerminalDimensions | null => {
       const container = containerRef.current;
       if (!container) return null;
 
@@ -161,18 +164,21 @@ export function useWTermTerminal({
       });
       if (!measured) return null;
 
-      if (measured.cols !== wt.cols || measured.rows !== wt.rows) {
-        resize(measured.cols, measured.rows);
-        setGrid({ cols: measured.cols, rows: measured.rows });
-        return { cols: measured.cols, rows: measured.rows };
+      const cols = measured.cols;
+      const rows = measured.rows;
+
+      if (cols !== wt.cols || rows !== wt.rows) {
+        resize(cols, rows);
+        setGrid({ cols, rows });
       }
-      return null;
+      resetTerminalViewportScroll(wt.element);
+      return { cols, rows, pixelWidth: measured.pixelWidth, pixelHeight: measured.pixelHeight };
     },
     [resize],
   );
 
   const attachTerminalId = backendTerminalId(tabId);
-  const { onReady, onData, onResize, onTitle, adapterRef } =
+  const { onReady, onData, onResize: ptyResize, onTitle, adapterRef } =
     useFlowstateTerminalAdapter(write, {
       cwd,
       attachTerminalId,
@@ -223,15 +229,51 @@ export function useWTermTerminal({
       },
     });
 
+  const onResize = React.useCallback(
+    (cols: number, rows: number) => {
+      const el = ref.current?.instance?.element;
+      let fittedRows = rows;
+      if (el) {
+        fittedRows = rowsAfterViewportOverflowCheck(el, rows);
+        if (fittedRows !== rows) {
+          resize(cols, fittedRows);
+          setGrid({ cols, rows: fittedRows });
+        }
+        resetTerminalViewportScroll(el);
+      }
+      ptyResize(cols, fittedRows);
+    },
+    [ptyResize, resize, ref],
+  );
+
   const syncContainerSize = React.useCallback(() => {
     const wt = ref.current?.instance;
     if (!wt?.element) return;
-    const measured = applyGridResize(wt);
-    if (measured) {
-      onResize(measured.cols, measured.rows);
-    }
-    rowHeightRef.current = measureRowHeight(wt.element);
-  }, [applyGridResize, onResize, ref]);
+
+    const runFitPass = () => {
+      const inst = ref.current?.instance;
+      if (!inst?.element) return;
+      const measured = applyGridResize(inst);
+      if (measured) {
+        onResize(measured.cols, measured.rows);
+      }
+      rowHeightRef.current = measureRowHeight(inst.element);
+    };
+
+    runFitPass();
+    // After paint: only correct if the last line still clips the bottom.
+    requestAnimationFrame(() => {
+      const inst = ref.current?.instance;
+      if (!inst?.element) return;
+      const corrected = rowsAfterViewportOverflowCheck(inst.element, inst.rows);
+      if (corrected !== inst.rows) {
+        resize(inst.cols, corrected);
+        setGrid({ cols: inst.cols, rows: corrected });
+        onResize(inst.cols, corrected);
+      }
+      resetTerminalViewportScroll(inst.element);
+    });
+  }, [applyGridResize, onResize, ref, resize]);
 
   const handleReady = React.useCallback(
     async (wt: WTerm) => {
@@ -244,7 +286,12 @@ export function useWTermTerminal({
         onResize(initialMeasured.cols, initialMeasured.rows);
       }
 
-      await onReady(wt);
+      await onReady({
+        element: wt.element,
+        cols: wt.cols,
+        rows: wt.rows,
+        measureResize: false,
+      });
 
       unbindPasteRef.current?.();
       unbindPasteRef.current = patchWTermClipboard(wt, {

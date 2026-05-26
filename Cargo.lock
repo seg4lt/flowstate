@@ -1493,7 +1493,7 @@ checksum = "98de4bbd547a563b716d8dfa9aad1cb19bfab00f4fa09a6a4ed21dbcf44ce9c4"
 
 [[package]]
 name = "flow"
-version = "0.2.33"
+version = "0.2.34"
 dependencies = [
  "anyhow",
  "dirs 5.0.1",
@@ -1508,7 +1508,7 @@ dependencies = [
 
 [[package]]
 name = "flowstate"
-version = "0.2.44"
+version = "0.2.45"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1555,7 +1555,7 @@ dependencies = [
 
 [[package]]
 name = "flowstate-app-layer"
-version = "0.2.33"
+version = "0.2.34"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1577,7 +1577,7 @@ dependencies = [
 
 [[package]]
 name = "flowstate-mcp-server"
-version = "0.2.33"
+version = "0.2.34"
 dependencies = [
  "anyhow",
  "libc",
@@ -8108,7 +8108,7 @@ dependencies = [
 
 [[package]]
 name = "zenui-checkpoints"
-version = "0.2.33"
+version = "0.2.34"
 dependencies = [
  "async-trait",
  "blake3",
@@ -8126,7 +8126,7 @@ dependencies = [
 
 [[package]]
 name = "zenui-daemon-core"
-version = "0.2.33"
+version = "0.2.34"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8148,7 +8148,7 @@ dependencies = [
 
 [[package]]
 name = "zenui-embedded-node"
-version = "0.2.33"
+version = "0.2.34"
 dependencies = [
  "anyhow",
  "dirs 5.0.1",
@@ -8162,7 +8162,7 @@ dependencies = [
 
 [[package]]
 name = "zenui-persistence"
-version = "0.2.33"
+version = "0.2.34"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -8178,7 +8178,7 @@ dependencies = [
 
 [[package]]
 name = "zenui-provider-api"
-version = "0.2.33"
+version = "0.2.34"
 dependencies = [
  "async-trait",
  "dirs 5.0.1",
@@ -8197,7 +8197,7 @@ dependencies = [
 
 [[package]]
 name = "zenui-provider-claude-sdk"
-version = "0.2.33"
+version = "0.2.34"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8213,7 +8213,7 @@ dependencies = [
 
 [[package]]
 name = "zenui-provider-codex"
-version = "0.2.33"
+version = "0.2.34"
 dependencies = [
  "async-trait",
  "serde_json",
@@ -8224,7 +8224,7 @@ dependencies = [
 
 [[package]]
 name = "zenui-provider-github-copilot"
-version = "0.2.33"
+version = "0.2.34"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8240,7 +8240,7 @@ dependencies = [
 
 [[package]]
 name = "zenui-provider-opencode"
-version = "0.2.33"
+version = "0.2.34"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -8257,7 +8257,7 @@ dependencies = [
 
 [[package]]
 name = "zenui-runtime-core"
-version = "0.2.33"
+version = "0.2.34"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8279,7 +8279,7 @@ dependencies = [
 
 [[package]]
 name = "zenui-transport-http"
-version = "0.2.33"
+version = "0.2.34"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -8297,7 +8297,7 @@ dependencies = [
 
 [[package]]
 name = "zenui-transport-tauri"
-version = "0.2.33"
+version = "0.2.34"
 dependencies = [
  "anyhow",
  "async-trait",

@@ -28,7 +28,13 @@
   --term-font-family: "Flowstate Cascadia Mono NF", "Cascadia Mono NF", monospace;
   --term-font-size: 13px;
   --term-line-height: 1.2;
+  /* Must match rendered .term-row height — wterm defaults to 17px otherwise. */
+  --term-row-height: 1.2em;
 
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: stretch;
   width: 100%;
   height: 100%;
   box-sizing: border-box;
@@ -91,6 +97,11 @@
   --term-color-15: #ffffff;
 }
 
+.flowstate-terminal-host.wterm .term-grid {
+  flex: 0 0 auto;
+  align-self: stretch;
+}
+
 .flowstate-terminal-host.wterm.has-scrollback {
   overflow-y: auto;
   overflow-x: hidden;
@@ -99,6 +110,24 @@
 .flowstate-terminal-dock-panel .flowstate-terminal-host,
 .flowstate-terminal-thread-panel .flowstate-terminal-host {
   pointer-events: auto;
+}
+
+/* Dock/thread: no padding — wterm ships with 12px and our 4px was leaving a top band. */
+.flowstate-terminal-dock-panel .flowstate-terminal-host.wterm,
+.flowstate-terminal-thread-panel .flowstate-terminal-host.wterm {
+  padding: 0;
+}
+
+.flowstate-terminal-dock-panel .flowstate-terminal-host.wterm .term-grid,
+.flowstate-terminal-thread-panel .flowstate-terminal-host.wterm .term-grid {
+  overflow: hidden;
+}
+
+.flowstate-terminal-dock-panel .flowstate-terminal-host.wterm.wterm-alt-screen .term-scrollback-row,
+.flowstate-terminal-thread-panel
+  .flowstate-terminal-host.wterm.wterm-alt-screen
+  .term-scrollback-row {
+  display: none;
 }
 
 /* Hide the PTY surface when a terminal-thread side panel is fullscreen. */

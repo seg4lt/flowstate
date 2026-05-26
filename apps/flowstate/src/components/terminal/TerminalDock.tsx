@@ -1,6 +1,8 @@
 import * as React from "react";
 import { useMatches } from "@tanstack/react-router";
 import { Plus, X } from "lucide-react";
+import { resolveTerminalWorkspace } from "@/lib/resolve-terminal-workspace";
+import { samePath } from "@/lib/worktree-utils";
 import { useApp } from "@/stores/app-store";
 import {
   NO_PROJECT_KEY,
@@ -12,134 +14,41 @@ import { TerminalTab } from "./TerminalTab";
 const DOCK_MIN_HEIGHT = 120;
 const DOCK_MAX_HEIGHT = 900;
 
-interface ActiveProject {
-  projectKey: string;
-  cwd: string | null;
-  /** True once we can trust the answer. If there's a sessionId in
-   *  the URL but the daemon hasn't sent its snapshot yet, we keep
-   *  this `false` so the auto-open effect waits rather than
-   *  spawning a shell in $HOME under NO_PROJECT_KEY. */
-  resolved: boolean;
-  /** Current thread, if any. Used to look up per-session dock open
-   *  state via `selectDockOpen`. Null when the user is on a route
-   *  without a session (home / /browse / /project/$projectId). */
-  sessionId: string | null;
-}
-
-function useActiveProject(): ActiveProject {
+function useTerminalWorkspace() {
   const { state } = useApp();
   const matches = useMatches();
 
-  let sessionId: string | null = null;
-  let projectId: string | null = null;
+  let urlSessionId: string | null = null;
+  let urlProjectId: string | null = null;
+  let browsePath: string | null = null;
+
   for (const m of matches) {
     const params = m.params as Record<string, string> | undefined;
+    const search = m.search as Record<string, unknown> | undefined;
     if (params?.sessionId) {
-      sessionId = params.sessionId;
+      urlSessionId = params.sessionId;
       break;
     }
     if (params?.projectId) {
-      projectId = params.projectId;
+      urlProjectId = params.projectId;
       break;
     }
-  }
-
-  // /project/$projectId — route is keyed directly by the project.
-  // Resolve the cwd from state.projects so the dock reuses the
-  // project's existing tab pool instead of falling back to
-  // NO_PROJECT_KEY and spawning a throwaway $HOME shell.
-  if (projectId) {
-    if (!state.ready) {
-      return {
-        projectKey: NO_PROJECT_KEY,
-        cwd: null,
-        resolved: false,
-        sessionId: null,
-      };
+    if (typeof search?.path === "string" && search.path.trim()) {
+      browsePath = search.path;
     }
-    const project = state.projects.find((p) => p.projectId === projectId);
-    if (!project) {
-      return {
-        projectKey: NO_PROJECT_KEY,
-        cwd: null,
-        resolved: true,
-        sessionId: null,
-      };
-    }
-    return {
-      projectKey: project.projectId,
-      cwd: project.path ?? null,
-      resolved: true,
-      sessionId: null,
-    };
   }
 
-  // No session in the URL → we know this is NO_PROJECT_KEY. That
-  // answer is stable, so resolved is true.
-  if (!sessionId) {
-    return {
-      projectKey: NO_PROJECT_KEY,
-      cwd: null,
-      resolved: true,
-      sessionId: null,
-    };
-  }
-
-  // sessionId is in the URL but the daemon snapshot hasn't arrived
-  // yet. Report unresolved so the dock holds off on auto-opening.
-  if (!state.ready) {
-    return {
-      projectKey: NO_PROJECT_KEY,
-      cwd: null,
-      resolved: false,
-      sessionId,
-    };
-  }
-
-  const session =
-    state.sessions.get(sessionId) ??
-    state.archivedSessions.find((s) => s.sessionId === sessionId);
-  // Snapshot is loaded but the session still isn't there — it may
-  // arrive via a later event. Hold off.
-  if (!session) {
-    return {
-      projectKey: NO_PROJECT_KEY,
-      cwd: null,
-      resolved: false,
-      sessionId,
-    };
-  }
-  if (!session.projectId) {
-    return {
-      projectKey: NO_PROJECT_KEY,
-      cwd: null,
-      resolved: true,
-      sessionId,
-    };
-  }
-
-  const project = state.projects.find((p) => p.projectId === session.projectId);
-  if (!project) {
-    return {
-      projectKey: NO_PROJECT_KEY,
-      cwd: null,
-      resolved: true,
-      sessionId,
-    };
-  }
-
-  return {
-    projectKey: project.projectId,
-    cwd: project.path ?? null,
-    resolved: true,
-    sessionId,
-  };
+  return resolveTerminalWorkspace(state, {
+    urlSessionId,
+    urlProjectId,
+    browsePath,
+  });
 }
 
 export function TerminalDock() {
   const { state, dispatch } = useTerminal();
   const { state: appState } = useApp();
-  const { projectKey, cwd, resolved, sessionId } = useActiveProject();
+  const { projectKey, cwd, resolved, sessionId } = useTerminalWorkspace();
   // Effective open flag for the current route: per-session override
   // if the user explicitly set one, otherwise the global default
   // (`defaultDockOpen`). Computed once so downstream reads stay
@@ -228,12 +137,26 @@ export function TerminalDock() {
     if (projectKey !== NO_PROJECT_KEY && !cwd) return;
     if (!justOpened && !projectSwitched) return;
 
+    const targetCwd = cwd ?? "";
     const current = state.projects.get(projectKey);
-    if (!current || current.tabs.length === 0) {
+    const matchingTab = targetCwd
+      ? current?.tabs.find((tab) => samePath(tab.cwd, targetCwd))
+      : undefined;
+
+    if (matchingTab) {
+      dispatch({
+        type: "set_active_tab",
+        projectKey,
+        tabId: matchingTab.id,
+      });
+      return;
+    }
+
+    if (!current || current.tabs.length === 0 || justOpened || projectSwitched) {
       dispatch({
         type: "open_tab",
         projectKey,
-        cwd: cwd ?? "",
+        cwd: targetCwd,
       });
     }
   }, [dockOpen, resolved, projectKey, cwd, dispatch, state.projects]);
@@ -371,7 +294,7 @@ export function TerminalDock() {
             return (
               <div
                 key={tab.id}
-                className="absolute inset-0 flex min-h-0 flex-col overflow-hidden p-1"
+                className="absolute inset-0 flex min-h-0 flex-col overflow-hidden"
                 style={{ display: isActive ? "flex" : "none" }}
               >
                 <TerminalTab

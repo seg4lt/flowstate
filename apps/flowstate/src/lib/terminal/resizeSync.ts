@@ -14,7 +14,8 @@ export interface ResizeRequest {
   pixelHeight: number;
 }
 
-const TERMINAL_VERTICAL_FIT_GUTTER_PX = 2;
+/** Tiny slack for subpixel rounding when no viewport rows exist yet. */
+const TERMINAL_VERTICAL_FIT_GUTTER_PX = 1;
 
 function fitCellsToContent(contentSize: number, cellSize: number): number {
   if (
@@ -56,10 +57,75 @@ function liveTermRowMetrics(
   return { width: rect.width, height: rect.height };
 }
 
+function parseCssLengthPx(raw: string, fontSizePx: number): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.endsWith("px")) {
+    const px = parseFloat(trimmed);
+    return px > 0 ? px : null;
+  }
+  if (trimmed.endsWith("em")) {
+    const em = parseFloat(trimmed);
+    return em > 0 ? em * fontSizePx : null;
+  }
+  if (trimmed.endsWith("rem")) {
+    const rem = parseFloat(trimmed);
+    const root =
+      typeof getComputedStyle === "function"
+        ? parseFloat(getComputedStyle(document.documentElement).fontSize)
+        : 16;
+    return rem > 0 ? rem * (root || 16) : null;
+  }
+  const n = parseFloat(trimmed);
+  return n > 0 && n < 4 ? n * fontSizePx : n > 0 ? n : null;
+}
+
+/** Row height used by wterm layout (`--term-row-height` on .term-row). */
+export function resolvedRowHeightPx(element: HTMLElement): number {
+  if (typeof getComputedStyle === "function") {
+    const style = getComputedStyle(element);
+    const fontSize = parseFloat(style.fontSize) || 13;
+    const rowVar = style.getPropertyValue("--term-row-height").trim();
+    const fromVar = parseCssLengthPx(rowVar, fontSize);
+    if (fromVar != null) {
+      return fromVar;
+    }
+    const lineHeight = parseFloat(style.lineHeight);
+    if (fontSize > 0 && lineHeight > 0) {
+      if (lineHeight < 4) {
+        return fontSize * lineHeight;
+      }
+      return lineHeight;
+    }
+  }
+
+  const viewportRow = element.querySelector<HTMLElement>(
+    ".term-grid > .term-row:not(.term-scrollback-row)",
+  );
+  if (viewportRow) {
+    const h = viewportRow.getBoundingClientRect().height;
+    if (h > 0) return h;
+  }
+
+  const live = liveTermRowMetrics(element);
+  if (live && live.height > 0) {
+    return live.height;
+  }
+
+  return 17;
+}
+
+/** Bottom Y (CSS px) inside the host where viewport rows must fit. */
+function viewportBottomLimit(host: HTMLElement): number {
+  const style = getComputedStyle(host);
+  const padBottom = parseFloat(style.paddingBottom) || 0;
+  return host.getBoundingClientRect().bottom - padBottom;
+}
+
 export function measureCharacterCell(
   element: HTMLElement,
 ): { width: number; height: number } | null {
-  const live = liveTermRowMetrics(element);
+  const rowHeight = resolvedRowHeightPx(element);
   const container = element.querySelector(".term-grid") ?? element;
   const row = document.createElement("div");
   row.className = "term-row";
@@ -72,22 +138,17 @@ export function measureCharacterCell(
   container.appendChild(row);
 
   const probeWidth = probe.getBoundingClientRect().width;
-  const probeHeight = row.getBoundingClientRect().height;
   row.remove();
 
-  if (probeWidth <= 0 || probeHeight <= 0) {
-    return live;
+  if (probeWidth <= 0) {
+    const live = liveTermRowMetrics(element);
+    if (!live) return null;
+    return { width: live.width, height: rowHeight };
   }
 
-  if (!live) {
-    return { width: probeWidth, height: probeHeight };
-  }
-
-  // Row width tracks the container when cols=1, not glyph width. Use the
-  // probe for width; live row height avoids bottom-row clipping.
   return {
     width: probeWidth,
-    height: Math.max(live.height, probeHeight),
+    height: rowHeight,
   };
 }
 
@@ -129,14 +190,11 @@ export function measureTerminalDimensions(
   const contentWidth = Math.max(0, rect.width - paddingX - borderX);
   const contentHeight = Math.max(
     0,
-    rect.height -
-      paddingY -
-      borderY -
-      TERMINAL_VERTICAL_FIT_GUTTER_PX,
+    rect.height - paddingY - borderY - TERMINAL_VERTICAL_FIT_GUTTER_PX,
   );
-  const charSize = measureCharacterCell(element);
+  const rowHeight = resolvedRowHeightPx(element);
 
-  if (!charSize) {
+  if (rowHeight <= 0) {
     return {
       cols: fallback.cols,
       rows: fallback.rows,
@@ -145,70 +203,91 @@ export function measureTerminalDimensions(
     };
   }
 
+  const charWidth =
+    measureCharacterCell(element)?.width ??
+    liveTermRowMetrics(element)?.width ??
+    8;
+
   return {
-    cols: fitColsToWidth(contentWidth, charSize.width),
-    rows: fitRowsToHeight(contentHeight, charSize.height),
+    cols: fitColsToWidth(contentWidth, charWidth),
+    rows: fitRowsToHeight(contentHeight, rowHeight),
     pixelWidth,
     pixelHeight,
   };
 }
 
 /**
- * Measure cols/rows from the **parent container** (full dock pane), not the wterm
- * element: the grid is only as wide as its column count, so measuring wterm itself
- * underestimates width and leaves empty space on the right.
+ * Shave rows only when the last viewport row extends past the host bottom.
+ * Does not under-allocate rows (which leaves empty space at the top).
+ */
+export function rowsAfterViewportOverflowCheck(
+  host: HTMLElement,
+  rows: number,
+): number {
+  const viewportRows = host.querySelectorAll<HTMLElement>(
+    ".term-grid > .term-row:not(.term-scrollback-row)",
+  );
+  if (viewportRows.length === 0) {
+    return rows;
+  }
+
+  const limit = viewportBottomLimit(host);
+  const last = viewportRows[viewportRows.length - 1]!;
+  const overflowPx = last.getBoundingClientRect().bottom - limit;
+  if (overflowPx <= 0.5) {
+    return rows;
+  }
+
+  const rowHeight = resolvedRowHeightPx(host);
+  const shave = Math.max(1, Math.ceil(overflowPx / rowHeight));
+  return Math.max(1, rows - shave);
+}
+
+/** Pin viewport to the top — avoids a blank band above TUIs after resize. */
+export function resetTerminalViewportScroll(host: HTMLElement): void {
+  if (host.scrollTop !== 0) {
+    host.scrollTop = 0;
+  }
+}
+
+/**
+ * Measure cols/rows from the host's client box. Width uses the outer container
+ * when the grid is still narrower than the pane; height uses wterm clientHeight.
  */
 export function measureTerminalGrid(
   container: HTMLElement,
   wtermElement: HTMLElement,
   fallback: Pick<TerminalDimensions, "cols" | "rows"> = { cols: 80, rows: 24 },
 ): TerminalDimensions | null {
-  const containerRect = container.getBoundingClientRect();
-  if (containerRect.width < 1 || containerRect.height < 1) {
+  const width = Math.max(container.clientWidth, wtermElement.clientWidth);
+  const height = wtermElement.clientHeight;
+  if (width < 1 || height < 1) {
     return null;
   }
 
-  const charSize = measureCharacterCell(wtermElement);
-  if (!charSize) {
+  const rowHeight = resolvedRowHeightPx(wtermElement);
+  if (rowHeight <= 0) {
     return {
       cols: fallback.cols,
       rows: fallback.rows,
-      pixelWidth: Math.floor(containerRect.width),
-      pixelHeight: Math.floor(containerRect.height),
+      pixelWidth: width,
+      pixelHeight: height,
     };
   }
 
-  const style = getComputedStyle(wtermElement);
-  const paddingX =
-    (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
-  const paddingY =
-    (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+  const charWidth =
+    measureCharacterCell(wtermElement)?.width ??
+    liveTermRowMetrics(wtermElement)?.width ??
+    8;
 
-  let borderX = 0;
-  let borderY = 0;
-  if (style.boxSizing === "border-box") {
-    borderX =
-      (parseFloat(style.borderLeftWidth) || 0) +
-      (parseFloat(style.borderRightWidth) || 0);
-    borderY =
-      (parseFloat(style.borderTopWidth) || 0) +
-      (parseFloat(style.borderBottomWidth) || 0);
-  }
-
-  const contentWidth = Math.max(0, containerRect.width - paddingX - borderX);
-  const contentHeight = Math.max(
-    0,
-    containerRect.height -
-      paddingY -
-      borderY -
-      TERMINAL_VERTICAL_FIT_GUTTER_PX,
-  );
+  const contentHeight = Math.max(0, height - TERMINAL_VERTICAL_FIT_GUTTER_PX);
+  const rows = fitRowsToHeight(contentHeight, rowHeight);
 
   return {
-    cols: fitColsToWidth(contentWidth, charSize.width),
-    rows: fitRowsToHeight(contentHeight, charSize.height),
-    pixelWidth: Math.floor(containerRect.width),
-    pixelHeight: Math.floor(containerRect.height),
+    cols: fitColsToWidth(width, charWidth),
+    rows,
+    pixelWidth: width,
+    pixelHeight: height,
   };
 }
 

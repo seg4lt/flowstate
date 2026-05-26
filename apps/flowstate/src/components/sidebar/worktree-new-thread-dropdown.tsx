@@ -234,16 +234,12 @@ function WorktreeDropdownInner({
 
   function openTerminalOnMain() {
     setOpen(false);
-    const id = crypto.randomUUID();
-    const title = projectPath.split("/").filter(Boolean).pop() ?? "Terminal";
+    termDispatch({ type: "set_dock_open", open: true, sessionId: null });
     termDispatch({
-      type: "open_terminal_thread",
-      id,
+      type: "open_tab",
       projectKey: projectId,
       cwd: projectPath,
-      title,
     });
-    void navigate({ to: "/terminal/$terminalId", params: { terminalId: id } });
   }
 
   return (
