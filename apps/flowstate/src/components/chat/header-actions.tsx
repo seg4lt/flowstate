@@ -40,6 +40,12 @@ import {
   LAUNCH_DEFAULT_EDITOR_EVENT,
   OPEN_EDITOR_PICKER_EVENT,
 } from "@/lib/keyboard-shortcuts";
+import {
+  loadDefaultEditorId,
+  saveDefaultEditorId,
+  useEditorChoices,
+  type EditorChoice,
+} from "@/lib/editor-commands";
 
 interface HeaderActionsProps {
   sessionId: string;
@@ -63,41 +69,6 @@ interface HeaderActionsProps {
   // useQuery here) so HeaderActions stays a dumb view layer — same
   // pattern as `diffs`.
   turns: TurnRecord[];
-}
-
-// Known editors we offer in the Open dropdown. Each `command` is
-// the CLI launcher the editor ships (or asks you to enable from
-// its command palette) which accepts a directory positional arg
-// and opens it as a project. If a user picks one whose CLI isn't
-// installed the rust side returns Err and we toast the message.
-interface EditorChoice {
-  id: string;
-  label: string;
-  command: string;
-}
-
-const KNOWN_EDITORS: EditorChoice[] = [
-  { id: "zed", label: "Zed", command: "zed" },
-  { id: "vscode", label: "VS Code", command: "code" },
-  { id: "idea", label: "IntelliJ IDEA", command: "idea" },
-];
-
-const DEFAULT_EDITOR_KEY = "flowstate:default-editor";
-
-function loadDefaultEditorId(): string | null {
-  try {
-    return window.localStorage.getItem(DEFAULT_EDITOR_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function saveDefaultEditorId(id: string): void {
-  try {
-    window.localStorage.setItem(DEFAULT_EDITOR_KEY, id);
-  } catch {
-    /* storage may be unavailable */
-  }
 }
 
 export function HeaderActions({
@@ -234,10 +205,11 @@ export function HeaderActions({
   const [defaultEditorId, setDefaultEditorId] = React.useState<string | null>(
     () => loadDefaultEditorId(),
   );
+  const editorChoices = useEditorChoices();
   const defaultEditor = React.useMemo<EditorChoice | null>(() => {
     if (!defaultEditorId) return null;
-    return KNOWN_EDITORS.find((e) => e.id === defaultEditorId) ?? null;
-  }, [defaultEditorId]);
+    return editorChoices.find((e) => e.id === defaultEditorId) ?? null;
+  }, [defaultEditorId, editorChoices]);
 
   const launchEditor = React.useCallback(
     async (editor: EditorChoice) => {
@@ -434,7 +406,7 @@ export function HeaderActions({
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-[160px]">
-          {KNOWN_EDITORS.map((editor) => {
+          {editorChoices.map((editor) => {
             const isDefault = defaultEditorId === editor.id;
             return (
               <DropdownMenuItem

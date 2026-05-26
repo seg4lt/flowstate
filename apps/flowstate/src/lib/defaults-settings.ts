@@ -23,6 +23,7 @@ const CONFIG_KEY_STRICT_PLAN_MODE = "defaults.strict_plan_mode";
 const CONFIG_KEY_CAFFEINATE = "system.caffeinate";
 const CONFIG_KEY_BINARY_SEARCH_PATHS = "binaries.search_paths";
 const CONFIG_KEY_IDLE_TIMEOUT_MINS = "provider.idle_timeout_mins";
+const CONFIG_KEY_CUSTOM_EDITOR_COMMANDS = "editor.custom_commands";
 
 // --- Provider-enabled defaults ---
 
@@ -276,6 +277,36 @@ export async function writeBinarySearchPaths(paths: string[]): Promise<void> {
     await setUserConfig(
       CONFIG_KEY_BINARY_SEARCH_PATHS,
       JSON.stringify(cleaned),
+    );
+  } catch {
+    /* storage may be unavailable */
+  }
+}
+
+// --- Custom editor commands ---
+
+export function parseCustomEditorCommands(raw: string): string[] {
+  return raw
+    .split(",")
+    .map((command) => command.trim())
+    .filter((command) => command.length > 0);
+}
+
+/** Read the user's comma-separated external editor commands. */
+export async function readCustomEditorCommandsRaw(): Promise<string> {
+  try {
+    return (await getUserConfig(CONFIG_KEY_CUSTOM_EDITOR_COMMANDS)) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** Persist custom external editor commands as a cleaned comma list. */
+export async function writeCustomEditorCommandsRaw(raw: string): Promise<void> {
+  try {
+    await setUserConfig(
+      CONFIG_KEY_CUSTOM_EDITOR_COMMANDS,
+      parseCustomEditorCommands(raw).join(", "),
     );
   } catch {
     /* storage may be unavailable */

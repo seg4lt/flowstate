@@ -48,43 +48,16 @@ import { useDefaultProvider } from "@/hooks/use-default-provider";
 import { CreateWorktreeDialog } from "@/components/project/create-worktree-dialog";
 import { useTerminal } from "@/stores/terminal-store";
 import { normPath } from "@/lib/worktree-utils";
+import {
+  loadDefaultEditorId,
+  saveDefaultEditorId,
+  useEditorChoices,
+  type EditorChoice,
+} from "@/lib/editor-commands";
 import type {
   AggregatedFileDiff,
 } from "@/lib/git-diff-stream";
 import type { SessionSummary } from "@/lib/types";
-
-interface EditorChoice {
-  id: string;
-  label: string;
-  command: string;
-}
-
-// Kept in sync with `header-actions.tsx` — duplicated rather than
-// lifted out because the list is three lines and extracting it to a
-// shared module would only add import noise.
-const KNOWN_EDITORS: EditorChoice[] = [
-  { id: "zed", label: "Zed", command: "zed" },
-  { id: "vscode", label: "VS Code", command: "code" },
-  { id: "idea", label: "IntelliJ IDEA", command: "idea" },
-];
-
-const DEFAULT_EDITOR_KEY = "flowstate:default-editor";
-
-function loadDefaultEditorId(): string | null {
-  try {
-    return window.localStorage.getItem(DEFAULT_EDITOR_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function saveDefaultEditorId(id: string): void {
-  try {
-    window.localStorage.setItem(DEFAULT_EDITOR_KEY, id);
-  } catch {
-    /* storage may be unavailable */
-  }
-}
 
 interface ProjectHomeViewProps {
   projectId: string;
@@ -187,10 +160,11 @@ export function ProjectHomeView({ projectId }: ProjectHomeViewProps) {
   const [defaultEditorId, setDefaultEditorId] = React.useState<string | null>(
     () => loadDefaultEditorId(),
   );
+  const editorChoices = useEditorChoices();
   const defaultEditor = React.useMemo<EditorChoice | null>(() => {
     if (!defaultEditorId) return null;
-    return KNOWN_EDITORS.find((e) => e.id === defaultEditorId) ?? null;
-  }, [defaultEditorId]);
+    return editorChoices.find((e) => e.id === defaultEditorId) ?? null;
+  }, [defaultEditorId, editorChoices]);
 
   const launchEditor = React.useCallback(
     async (editor: EditorChoice, pathOverride?: string) => {
@@ -523,7 +497,7 @@ export function ProjectHomeView({ projectId }: ProjectHomeViewProps) {
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-[160px]">
-              {KNOWN_EDITORS.map((editor) => {
+              {editorChoices.map((editor) => {
                 const isDefault = defaultEditorId === editor.id;
                 return (
                   <DropdownMenuItem
@@ -668,7 +642,7 @@ export function ProjectHomeView({ projectId }: ProjectHomeViewProps) {
                           align="end"
                           className="min-w-[160px]"
                         >
-                          {KNOWN_EDITORS.map((editor) => {
+                          {editorChoices.map((editor) => {
                             const isDefault = defaultEditorId === editor.id;
                             return (
                               <DropdownMenuItem

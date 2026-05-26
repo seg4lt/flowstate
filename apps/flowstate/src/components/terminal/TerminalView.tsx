@@ -40,6 +40,8 @@ import {
   TOGGLE_CODE_VIEW_EVENT,
   TOGGLE_DIFF_EVENT,
   OPEN_CODE_VIEW_EVENT,
+  LAUNCH_DEFAULT_EDITOR_EVENT,
+  OPEN_EDITOR_PICKER_EVENT,
 } from "@/lib/keyboard";
 import {
   isMacOS,
@@ -51,6 +53,12 @@ import {
 } from "@/lib/popout";
 import { toast } from "@/hooks/use-toast";
 import { openInEditor } from "@/lib/api";
+import {
+  loadDefaultEditorId,
+  saveDefaultEditorId,
+  useEditorChoices,
+  type EditorChoice,
+} from "@/lib/editor-commands";
 import type { AggregatedFileDiff } from "@/lib/git-diff-stream";
 import { TerminalReviewCommentsBar } from "./terminal-review-comments";
 
@@ -58,19 +66,6 @@ interface TerminalViewProps {
   terminalId: string;
 }
 
-interface EditorChoice {
-  id: string;
-  label: string;
-  command: string;
-}
-
-const KNOWN_EDITORS: EditorChoice[] = [
-  { id: "zed", label: "Zed", command: "zed" },
-  { id: "vscode", label: "VS Code", command: "code" },
-  { id: "idea", label: "IntelliJ IDEA", command: "idea" },
-];
-
-const DEFAULT_EDITOR_KEY = "flowstate:default-editor";
 const CODE_VIEW_WIDTH_KEY = "flowstate:code-view-width";
 const CODE_VIEW_MIN_WIDTH = 480;
 const CODE_VIEW_DEFAULT_WIDTH = 720;
@@ -96,22 +91,6 @@ function readStoredPanelWidth(
     /* storage may be unavailable */
   }
   return defaultWidth;
-}
-
-function loadDefaultEditorId(): string | null {
-  try {
-    return window.localStorage.getItem(DEFAULT_EDITOR_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function saveDefaultEditorId(id: string): void {
-  try {
-    window.localStorage.setItem(DEFAULT_EDITOR_KEY, id);
-  } catch {
-    /* storage may be unavailable */
-  }
 }
 
 function sumDiffStats(diffs: AggregatedFileDiff[]): {
@@ -374,10 +353,11 @@ export function TerminalView({ terminalId }: TerminalViewProps) {
   const [defaultEditorId, setDefaultEditorId] = React.useState<string | null>(
     () => loadDefaultEditorId(),
   );
+  const editorChoices = useEditorChoices();
   const defaultEditor = React.useMemo<EditorChoice | null>(() => {
     if (!defaultEditorId) return null;
-    return KNOWN_EDITORS.find((e) => e.id === defaultEditorId) ?? null;
-  }, [defaultEditorId]);
+    return editorChoices.find((e) => e.id === defaultEditorId) ?? null;
+  }, [defaultEditorId, editorChoices]);
 
   const launchEditor = React.useCallback(
     async (editor: EditorChoice) => {
@@ -408,6 +388,32 @@ export function TerminalView({ terminalId }: TerminalViewProps) {
     },
     [launchEditor],
   );
+
+  React.useEffect(() => {
+    function onOpenPicker() {
+      setEditorMenuOpen(true);
+    }
+    window.addEventListener(OPEN_EDITOR_PICKER_EVENT, onOpenPicker);
+    return () =>
+      window.removeEventListener(OPEN_EDITOR_PICKER_EVENT, onOpenPicker);
+  }, []);
+
+  React.useEffect(() => {
+    function onLaunch() {
+      if (!defaultEditor) {
+        toast({
+          description:
+            "Pick a default editor from the Open menu first, then Cmd+O will use it.",
+          duration: 4000,
+        });
+        return;
+      }
+      void launchEditor(defaultEditor);
+    }
+    window.addEventListener(LAUNCH_DEFAULT_EDITOR_EVENT, onLaunch);
+    return () =>
+      window.removeEventListener(LAUNCH_DEFAULT_EDITOR_EVENT, onLaunch);
+  }, [defaultEditor, launchEditor]);
 
   React.useEffect(() => {
     const header = headerRef.current;
@@ -587,7 +593,7 @@ export function TerminalView({ terminalId }: TerminalViewProps) {
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-[160px]">
-              {KNOWN_EDITORS.map((editor) => {
+              {editorChoices.map((editor) => {
                 const isDefault = defaultEditorId === editor.id;
                 return (
                   <DropdownMenuItem

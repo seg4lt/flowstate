@@ -80,7 +80,11 @@ import {
   IDLE_TIMEOUT_MINS_MAX,
   readIdleTimeoutMins,
   writeIdleTimeoutMins,
+  parseCustomEditorCommands,
+  readCustomEditorCommandsRaw,
+  writeCustomEditorCommandsRaw,
 } from "@/lib/defaults-settings";
+import { CUSTOM_EDITOR_COMMANDS_CHANGED_EVENT } from "@/lib/editor-commands";
 import { PLAN_MODE_MUTATING_TOOLS_LABEL } from "@/lib/tool-policy";
 import { ShortcutsDialog } from "@/lib/keyboard";
 import { useContextDisplaySetting } from "@/hooks/use-context-display-setting";
@@ -216,6 +220,94 @@ function VimModeRow() {
         onCheckedChange={setVimEnabled}
         aria-label="Toggle vim mode"
       />
+    </div>
+  );
+}
+
+function CustomEditorCommandsRow() {
+  const [draft, setDraft] = React.useState("");
+  const [saving, setSaving] = React.useState(false);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    readCustomEditorCommandsRaw().then((saved) => {
+      if (!cancelled) setDraft(saved);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const commands = React.useMemo(
+    () => parseCustomEditorCommands(draft),
+    [draft],
+  );
+
+  async function handleSave() {
+    setSaving(true);
+    try {
+      await writeCustomEditorCommandsRaw(draft);
+      const cleaned = parseCustomEditorCommands(draft).join(", ");
+      setDraft(cleaned);
+      window.dispatchEvent(new Event(CUSTOM_EDITOR_COMMANDS_CHANGED_EVENT));
+      toast({
+        description: "Open command options saved.",
+        duration: 2000,
+      });
+    } catch (err) {
+      toast({
+        description: `Failed to save open commands: ${String(err)}`,
+        duration: 3000,
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="border-b border-border px-4 py-3 last:border-b-0">
+      <div className="text-sm font-medium">Additional open commands</div>
+      <div className="mt-0.5 text-xs text-muted-foreground">
+        Comma-separated commands added to the open working directory menu.
+        Spaces around each command are trimmed.
+      </div>
+      <div className="mt-3 flex gap-2">
+        <input
+          type="text"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void handleSave();
+            }
+          }}
+          placeholder="cursor, windsurf, subl"
+          className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-sm font-mono"
+          aria-label="Additional open commands"
+          disabled={saving}
+        />
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => void handleSave()}
+          disabled={saving}
+        >
+          Save
+        </Button>
+      </div>
+      {commands.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {commands.map((command, idx) => (
+            <code
+              key={`${idx}-${command}`}
+              className="rounded-md border border-border bg-muted/30 px-1.5 py-0.5 font-mono text-[11px]"
+            >
+              {command}
+            </code>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -2050,6 +2142,7 @@ export function SettingsView() {
             description="Default values for new sessions. These apply across all providers."
           >
             <DefaultProviderRow />
+            <CustomEditorCommandsRow />
             <DefaultEffortRow />
             <DefaultPermissionModeRow />
             <StrictPlanModeRow />
