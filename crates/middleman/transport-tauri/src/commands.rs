@@ -3,8 +3,8 @@
 //! These commands are registered in the app binary's `invoke_handler`
 //! and access [`TauriDaemonState`] from Tauri managed state.
 
-use tauri::ipc::Channel;
 use tauri::WebviewWindow;
+use tauri::ipc::Channel;
 use tokio::sync::{broadcast, oneshot};
 use zenui_provider_api::{ClientMessage, ServerMessage};
 

@@ -94,8 +94,8 @@ impl TerminalManager {
             })
             .map_err(internal)?;
 
-        let command = normalize_shell_command(request.command.clone())
-            .unwrap_or_else(default_shell);
+        let command =
+            normalize_shell_command(request.command.clone()).unwrap_or_else(default_shell);
         let mut cmd = CommandBuilder::new(&command);
         let mut args: Vec<String> = if should_spawn_as_login_shell(&request, &command) {
             login_shell_args_for(&command)

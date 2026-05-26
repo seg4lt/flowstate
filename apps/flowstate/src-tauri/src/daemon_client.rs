@@ -34,8 +34,8 @@ use flowstate_app_layer::usage::{
     UsageTimeseriesPayload,
 };
 use flowstate_app_layer::user_config::{ProjectDisplay, ProjectWorktree, SessionDisplay};
-use zenui_provider_api::RateLimitInfo;
 use std::collections::HashMap;
+use zenui_provider_api::RateLimitInfo;
 
 /// Shared client. Holds a `reqwest::Client` + a `watch::Receiver`
 /// over the base URL so a daemon respawn (Phase 6) can publish a

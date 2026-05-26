@@ -96,10 +96,7 @@ pub fn next_fire_after_unix(schedule: &cron::Schedule, after_unix: i64) -> Optio
         .timestamp_opt(after_unix.max(0), 0)
         .single()
         .unwrap_or_else(Utc::now);
-    schedule
-        .after(&after)
-        .next()
-        .map(|dt| dt.timestamp())
+    schedule.after(&after).next().map(|dt| dt.timestamp())
 }
 
 /// Parse Claude Code's `CronCreate` tool arguments into a normalised
@@ -119,10 +116,7 @@ pub fn parse_cron_create_args(args: &Value) -> Option<(String, String, Option<St
         .map(str::trim)
         .filter(|s| !s.is_empty())?
         .to_string();
-    let prompt = obj
-        .get("prompt")
-        .and_then(Value::as_str)?
-        .to_string();
+    let prompt = obj.get("prompt").and_then(Value::as_str)?.to_string();
     if prompt.trim().is_empty() {
         return None;
     }

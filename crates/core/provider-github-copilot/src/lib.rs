@@ -260,22 +260,16 @@ impl GitHubCopilotAdapter {
                 // emitting `ready`. Reap the child to get an exit code
                 // and drain the buffered stderr; both make the failure
                 // diagnosable instead of just "stdout closed".
-                let exit_status = tokio::time::timeout(
-                    std::time::Duration::from_secs(2),
-                    process.child.wait(),
-                )
-                .await
-                .ok()
-                .and_then(|r| r.ok())
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| "still running".to_string());
+                let exit_status =
+                    tokio::time::timeout(std::time::Duration::from_secs(2), process.child.wait())
+                        .await
+                        .ok()
+                        .and_then(|r| r.ok())
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(|| "still running".to_string());
                 let tail = {
                     let guard = stderr_buf.lock().await;
-                    guard
-                        .iter()
-                        .cloned()
-                        .collect::<Vec<_>>()
-                        .join(" | ")
+                    guard.iter().cloned().collect::<Vec<_>>().join(" | ")
                 };
                 if tail.is_empty() {
                     return Err(format!(

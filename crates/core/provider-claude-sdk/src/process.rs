@@ -145,13 +145,16 @@ impl ClaudeBridgeProcess {
         session_id: String,
         spontaneous_tx: mpsc::UnboundedSender<SpontaneousTurnEvent>,
     ) {
-        let direct = match std::mem::replace(&mut self.stdout, BridgeStdout::Channel({
-            // Create a placeholder channel receiver; we'll replace it below
-            // once we know the real sender. Rust requires the enum variant
-            // to be fully initialized, so we use a temporary dummy.
-            let (_, rx) = mpsc::unbounded_channel::<Result<String, String>>();
-            rx
-        })) {
+        let direct = match std::mem::replace(
+            &mut self.stdout,
+            BridgeStdout::Channel({
+                // Create a placeholder channel receiver; we'll replace it below
+                // once we know the real sender. Rust requires the enum variant
+                // to be fully initialized, so we use a temporary dummy.
+                let (_, rx) = mpsc::unbounded_channel::<Result<String, String>>();
+                rx
+            }),
+        ) {
             BridgeStdout::Direct(lines) => lines,
             BridgeStdout::Channel(_) => {
                 panic!("promote_to_session_bridge called on an already-promoted bridge");
@@ -166,50 +169,44 @@ impl ClaudeBridgeProcess {
 
     pub(crate) async fn read_response(&mut self) -> Result<BridgeResponse, String> {
         match &mut self.stdout {
-            BridgeStdout::Direct(lines) => {
-                loop {
-                    match lines.next_line().await {
-                        Ok(Some(line)) => {
-                            let line = line.trim();
-                            if line.is_empty() {
-                                continue;
-                            }
-                            debug!("Bridge output (direct): {}", line);
-                            return serde_json::from_str(line).map_err(|e| {
-                                format!("Failed to parse bridge response '{line}': {e}")
-                            });
+            BridgeStdout::Direct(lines) => loop {
+                match lines.next_line().await {
+                    Ok(Some(line)) => {
+                        let line = line.trim();
+                        if line.is_empty() {
+                            continue;
                         }
-                        Ok(None) => {
-                            return Err("Bridge process closed stdout".to_string());
-                        }
-                        Err(e) => {
-                            return Err(format!("Failed to read from bridge: {e}"));
-                        }
+                        debug!("Bridge output (direct): {}", line);
+                        return serde_json::from_str(line)
+                            .map_err(|e| format!("Failed to parse bridge response '{line}': {e}"));
+                    }
+                    Ok(None) => {
+                        return Err("Bridge process closed stdout".to_string());
+                    }
+                    Err(e) => {
+                        return Err(format!("Failed to read from bridge: {e}"));
                     }
                 }
-            }
-            BridgeStdout::Channel(rx) => {
-                loop {
-                    match rx.recv().await {
-                        Some(Ok(line)) => {
-                            let line = line.trim().to_owned();
-                            if line.is_empty() {
-                                continue;
-                            }
-                            debug!("Bridge output (channel): {}", line);
-                            return serde_json::from_str(&line).map_err(|e| {
-                                format!("Failed to parse bridge response '{line}': {e}")
-                            });
+            },
+            BridgeStdout::Channel(rx) => loop {
+                match rx.recv().await {
+                    Some(Ok(line)) => {
+                        let line = line.trim().to_owned();
+                        if line.is_empty() {
+                            continue;
                         }
-                        Some(Err(e)) => {
-                            return Err(e);
-                        }
-                        None => {
-                            return Err("Bridge process closed stdout".to_string());
-                        }
+                        debug!("Bridge output (channel): {}", line);
+                        return serde_json::from_str(&line)
+                            .map_err(|e| format!("Failed to parse bridge response '{line}': {e}"));
+                    }
+                    Some(Err(e)) => {
+                        return Err(e);
+                    }
+                    None => {
+                        return Err("Bridge process closed stdout".to_string());
                     }
                 }
-            }
+            },
         }
     }
 }

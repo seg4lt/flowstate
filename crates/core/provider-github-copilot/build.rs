@@ -128,10 +128,7 @@ fn main() {
     let pnpm_lock = bridge_dir.join("pnpm-lock.yaml");
     let npm_lock = bridge_dir.join("package-lock.json");
 
-    if !is_stamp_fresh(
-        &pnpm_install_stamp,
-        &[&pkg_json, &pnpm_lock, &npm_lock],
-    ) {
+    if !is_stamp_fresh(&pnpm_install_stamp, &[&pkg_json, &pnpm_lock, &npm_lock]) {
         let install_args: &[&str] = if pnpm_lock.exists() {
             &["install", "--frozen-lockfile"]
         } else {
@@ -512,7 +509,9 @@ fn assets_fresh(inputs: &[PathBuf], outputs: &[&Path]) -> bool {
 
     let mut newest_input: Option<SystemTime> = None;
     for src in inputs {
-        let Ok(meta) = fs::metadata(src) else { continue };
+        let Ok(meta) = fs::metadata(src) else {
+            continue;
+        };
         let Ok(mtime) = meta.modified() else { continue };
         newest_input = Some(match newest_input {
             Some(prev) if prev >= mtime => prev,
@@ -524,8 +523,12 @@ fn assets_fresh(inputs: &[PathBuf], outputs: &[&Path]) -> bool {
     };
 
     for out in outputs {
-        let Ok(meta) = fs::metadata(out) else { return false };
-        let Ok(mtime) = meta.modified() else { return false };
+        let Ok(meta) = fs::metadata(out) else {
+            return false;
+        };
+        let Ok(mtime) = meta.modified() else {
+            return false;
+        };
         if mtime < newest_input {
             return false;
         }
@@ -626,12 +629,8 @@ fn validate_lockfile_consistency(bridge_dir: &Path, provider: &str) {
     // Surface the diagnostic prominently in the cargo build log,
     // then panic so the artifact never ships. `cargo:warning=` alone
     // would print but not block the build.
-    println!(
-        "cargo:warning=========================================================="
-    );
-    println!(
-        "cargo:warning={provider} bridge: package-lock.json is OUT OF SYNC with package.json"
-    );
+    println!("cargo:warning==========================================================");
+    println!("cargo:warning={provider} bridge: package-lock.json is OUT OF SYNC with package.json");
     println!("cargo:warning=`npm ci --dry-run` rejected the lockfile.");
     for line in stderr.lines().chain(stdout.lines()) {
         if line.trim().is_empty() {
@@ -648,9 +647,7 @@ fn validate_lockfile_consistency(bridge_dir: &Path, provider: &str) {
         `npm ci` on end-user machines refuses to install when these drift, \
         bricking first launch of the {provider} provider.)"
     );
-    println!(
-        "cargo:warning=========================================================="
-    );
+    println!("cargo:warning==========================================================");
     panic!(
         "{provider} bridge package-lock.json drift detected by `npm ci --dry-run`; \
          see cargo warnings above for the fix"

@@ -171,7 +171,7 @@ impl UserMcpRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mcp_config::{flowstate_mcp_entry, McpConfigFile};
+    use crate::mcp_config::{McpConfigFile, flowstate_mcp_entry};
     use crate::orchestration_ipc::OrchestrationIpcInfo;
 
     fn registry_with_file(contents: &str) -> (UserMcpRegistry, tempfile::TempDir) {
@@ -261,10 +261,8 @@ mod tests {
                 url: None,
             },
         );
-        let merged = UserMcpRegistry::merge_with_flowstate(
-            flowstate_mcp_entry(&sample_ipc(), "s1"),
-            &user,
-        );
+        let merged =
+            UserMcpRegistry::merge_with_flowstate(flowstate_mcp_entry(&sample_ipc(), "s1"), &user);
         assert!(merged.mcp_servers.contains_key("flowstate"));
         assert!(merged.mcp_servers.contains_key("sqlite"));
         assert_eq!(merged.mcp_servers.len(), 2);
@@ -300,10 +298,8 @@ mod tests {
     #[test]
     fn merge_serializes_to_standard_envelope() {
         let user = McpSnapshot::default();
-        let merged = UserMcpRegistry::merge_with_flowstate(
-            flowstate_mcp_entry(&sample_ipc(), "s1"),
-            &user,
-        );
+        let merged =
+            UserMcpRegistry::merge_with_flowstate(flowstate_mcp_entry(&sample_ipc(), "s1"), &user);
         // Round-trip: the merged map must serialize/deserialize as a
         // standard McpConfigFile envelope every provider understands.
         let json = serde_json::to_string(&merged).unwrap();

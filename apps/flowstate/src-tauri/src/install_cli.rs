@@ -95,8 +95,7 @@ pub struct InstallCliStatus {
 /// for both macOS app bundles (sibling under `Contents/MacOS/`)
 /// and the cargo `target/<profile>/` dir during dev.
 fn bundled_flow_binary() -> Result<PathBuf, String> {
-    let exe = std::env::current_exe()
-        .map_err(|e| format!("resolve current_exe: {e}"))?;
+    let exe = std::env::current_exe().map_err(|e| format!("resolve current_exe: {e}"))?;
     let dir = exe
         .parent()
         .ok_or_else(|| "current_exe has no parent dir".to_string())?;
@@ -179,13 +178,8 @@ fn force_symlink(source: &Path, target: &Path) -> Result<(), String> {
         std::fs::remove_file(target)
             .map_err(|e| format!("remove existing {}: {e}", target.display()))?;
     }
-    std::os::unix::fs::symlink(source, target).map_err(|e| {
-        format!(
-            "symlink {} -> {}: {e}",
-            target.display(),
-            source.display()
-        )
-    })
+    std::os::unix::fs::symlink(source, target)
+        .map_err(|e| format!("symlink {} -> {}: {e}", target.display(), source.display()))
 }
 
 /// Resolve the existing symlink target if `path` is a symlink,
@@ -331,8 +325,8 @@ mod win {
     use super::{InstallCliReport, InstallTarget, FLOW_BINARY_NAME};
 
     pub fn install_dir() -> Result<PathBuf, String> {
-        let local = std::env::var_os("LOCALAPPDATA")
-            .ok_or_else(|| "LOCALAPPDATA not set".to_string())?;
+        let local =
+            std::env::var_os("LOCALAPPDATA").ok_or_else(|| "LOCALAPPDATA not set".to_string())?;
         Ok(PathBuf::from(local)
             .join("Programs")
             .join("flowstate")
@@ -353,9 +347,8 @@ mod win {
         // to launch and the user retries. We don't try to atomic-
         // rename because Tauri builds rarely change the binary
         // signature mid-session.
-        std::fs::copy(source, &target).map_err(|e| {
-            format!("copy {} to {}: {e}", source.display(), target.display())
-        })?;
+        std::fs::copy(source, &target)
+            .map_err(|e| format!("copy {} to {}: {e}", source.display(), target.display()))?;
 
         let on_path = ensure_user_path_includes(&bin_dir)?;
         if on_path {
@@ -425,7 +418,9 @@ mod win {
     /// Whether HKCU\Environment\Path currently contains `dir`.
     /// Used by the Settings UI to render the install status row.
     pub fn dir_on_user_path(dir: &Path) -> bool {
-        let Ok(s) = dir.to_str().ok_or(()) else { return false };
+        let Ok(s) = dir.to_str().ok_or(()) else {
+            return false;
+        };
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
         let Ok(env) = hkcu.open_subkey("Environment") else {
             return false;

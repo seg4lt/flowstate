@@ -325,7 +325,11 @@ async fn live_session_cwd_is_honoured_by_bash_tool() {
     let mut streamed_text = String::new();
     for ev in &events {
         match ev {
-            ProviderTurnEvent::ToolCallCompleted { output, error: None, .. } => {
+            ProviderTurnEvent::ToolCallCompleted {
+                output,
+                error: None,
+                ..
+            } => {
                 tool_outputs.push(output.clone());
             }
             ProviderTurnEvent::AssistantTextDelta { delta } => {

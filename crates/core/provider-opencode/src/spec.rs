@@ -99,7 +99,11 @@ mod tests {
             Auth::ApiAuth(a) => {
                 assert_eq!(a.key, "sk-...");
                 assert_eq!(
-                    a.metadata.as_ref().unwrap().get("label").map(String::as_str),
+                    a.metadata
+                        .as_ref()
+                        .unwrap()
+                        .get("label")
+                        .map(String::as_str),
                     Some("personal")
                 );
             }

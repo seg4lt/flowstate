@@ -418,10 +418,7 @@ impl ProviderAdapter for CodexAdapter {
             } else if !stdout.is_empty() {
                 format!("codex update failed: {stdout}")
             } else {
-                format!(
-                    "codex update exited with status {:?}",
-                    output.status.code()
-                )
+                format!("codex update exited with status {:?}", output.status.code())
             })
         }
     }
@@ -680,10 +677,7 @@ impl ProviderAdapter for CodexAdapter {
                 obj.insert("tokenBudget".to_string(), json!(budget));
             }
             if let Some(s) = status {
-                obj.insert(
-                    "status".to_string(),
-                    json!(codex_thread_goal_status_str(s)),
-                );
+                obj.insert("status".to_string(), json!(codex_thread_goal_status_str(s)));
             }
         }
 
@@ -1541,10 +1535,7 @@ mod codex_protocol_compat_tests {
             Some("low"),
             "nested Settings.reasoning_effort stays snake_case"
         );
-        assert_eq!(
-            settings.get("model").and_then(Value::as_str),
-            Some("gpt-5")
-        );
+        assert_eq!(settings.get("model").and_then(Value::as_str), Some("gpt-5"));
         // developer_instructions must be ABSENT so codex auto-fills the
         // plan preset prompt that drives request_user_input.
         assert!(settings.get("developer_instructions").is_none());
@@ -1673,10 +1664,7 @@ mod codex_protocol_compat_tests {
         let goal = parse_codex_thread_goal(&value).expect("parses");
         assert_eq!(goal.thread_id, "th_abc");
         assert_eq!(goal.objective, "ship the codex 0.130 fix");
-        assert_eq!(
-            goal.status,
-            zenui_provider_api::ThreadGoalStatus::Active
-        );
+        assert_eq!(goal.status, zenui_provider_api::ThreadGoalStatus::Active);
         assert_eq!(goal.token_budget, Some(50_000));
         assert_eq!(goal.tokens_used, 1234);
         assert_eq!(goal.time_used_seconds, 90);

@@ -302,7 +302,9 @@ pub enum ProviderTurnEvent {
     /// `set_goal` model tool) or the user sets, updates, or
     /// transitions a goal. Adapters that don't support goal tracking
     /// never emit this. Gated by `ProviderFeatures.goal_tracking`.
-    ThreadGoalUpdated { goal: ThreadGoal },
+    ThreadGoalUpdated {
+        goal: ThreadGoal,
+    },
     /// The active goal for the current thread was cleared. Emitted by
     /// codex on `thread/goal/cleared`. Adapters that don't support
     /// goal tracking never emit this.

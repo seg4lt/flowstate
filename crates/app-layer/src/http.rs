@@ -45,8 +45,8 @@ use crate::usage::{
     TopSessionRow, UsageAgentPayload, UsageBucket, UsageGroupBy, UsageRange, UsageStore,
     UsageSummaryPayload, UsageTimeseriesPayload,
 };
-use zenui_provider_api::RateLimitInfo;
 use crate::user_config::{ProjectDisplay, ProjectWorktree, SessionDisplay, UserConfigStore};
+use zenui_provider_api::RateLimitInfo;
 
 /// Sender side of the open-project signal. The HTTP route
 /// `/api/open-project` (called by the `flow` CLI) pushes paths
@@ -427,7 +427,11 @@ async fn open_project_h(
 ) -> Response {
     let path = body.path.trim().to_string();
     if path.is_empty() {
-        return (StatusCode::BAD_REQUEST, "path must not be empty".to_string()).into_response();
+        return (
+            StatusCode::BAD_REQUEST,
+            "path must not be empty".to_string(),
+        )
+            .into_response();
     }
     let Some(tx) = state.open_project.as_ref() else {
         return (

@@ -331,7 +331,10 @@ async fn read_forever(
             .get(&url)
             .basic_auth(&user, Some(&pass))
             .header("accept", "text/event-stream")
-            .header(crate::http::OPENCODE_DIRECTORY_HEADER, &directory_header_value)
+            .header(
+                crate::http::OPENCODE_DIRECTORY_HEADER,
+                &directory_header_value,
+            )
             .send()
             .await
         {
@@ -634,8 +637,7 @@ async fn dispatch_frame(
                             // carries the final `input`, so this is
                             // the last chance to put real args on the
                             // tool card before the completion lands.
-                            if !call_id.is_empty()
-                                && state.open_tool_calls.insert(call_id.clone())
+                            if !call_id.is_empty() && state.open_tool_calls.insert(call_id.clone())
                             {
                                 state
                                     .sink
@@ -666,8 +668,7 @@ async fn dispatch_frame(
                         "error" => {
                             // Same defensive started-emission as the
                             // completed arm — see comment there.
-                            if !call_id.is_empty()
-                                && state.open_tool_calls.insert(call_id.clone())
+                            if !call_id.is_empty() && state.open_tool_calls.insert(call_id.clone())
                             {
                                 state
                                     .sink
@@ -1279,7 +1280,9 @@ mod tests {
         });
         let events = drive(&[pending_empty, running_with_args]).await;
         let started = events.iter().find_map(|e| match e {
-            ProviderTurnEvent::ToolCallStarted { args, name, .. } => Some((args.clone(), name.clone())),
+            ProviderTurnEvent::ToolCallStarted { args, name, .. } => {
+                Some((args.clone(), name.clone()))
+            }
             _ => None,
         });
         let (args, name) = started.expect("expected exactly one ToolCallStarted");
@@ -1290,7 +1293,10 @@ mod tests {
             .iter()
             .filter(|e| matches!(e, ProviderTurnEvent::ToolCallStarted { .. }))
             .count();
-        assert_eq!(started_count, 1, "should emit exactly once, got {started_count}");
+        assert_eq!(
+            started_count, 1,
+            "should emit exactly once, got {started_count}"
+        );
     }
 
     #[tokio::test]
@@ -1349,8 +1355,9 @@ mod tests {
         });
         let events = drive(&[completed]).await;
         let started = events.iter().find_map(|e| match e {
-            ProviderTurnEvent::ToolCallStarted { args, call_id, .. } if call_id == "call_late" =>
-                Some(args.clone()),
+            ProviderTurnEvent::ToolCallStarted { args, call_id, .. } if call_id == "call_late" => {
+                Some(args.clone())
+            }
             _ => None,
         });
         let args = started.expect("expected synthesised ToolCallStarted on bare completion");

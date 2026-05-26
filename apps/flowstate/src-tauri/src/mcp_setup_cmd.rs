@@ -3,8 +3,7 @@
 
 use serde::Serialize;
 use zenui_provider_api::mcp_setup::{
-    read_running_flowstate_ipc, run_mcp_setup as apply_mcp_setup, McpSetupAction,
-    McpSetupOptions,
+    read_running_flowstate_ipc, run_mcp_setup as apply_mcp_setup, McpSetupAction, McpSetupOptions,
 };
 
 #[derive(Debug, Serialize)]

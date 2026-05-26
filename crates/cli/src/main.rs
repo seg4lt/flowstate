@@ -51,7 +51,7 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{Context, Result, anyhow, bail};
 use serde::Deserialize;
 
 /// Tauri bundle identifier from `apps/flowstate/src-tauri/tauri.conf.json`.
@@ -96,13 +96,11 @@ fn run() -> Result<()> {
 
     match sub.as_str() {
         "mcp-setup" | "mcp_setup" => {
-            zenui_provider_api::mcp_setup::run_from_flow_cli()
-                .map_err(|e| anyhow!(e))?;
+            zenui_provider_api::mcp_setup::run_from_flow_cli().map_err(|e| anyhow!(e))?;
             Ok(())
         }
         "mcp-server" | "mcp_server" => {
-            flowstate_mcp_server::run_blocking()
-                .map_err(|e| anyhow!("mcp-server: {e:#}"))?;
+            flowstate_mcp_server::run_blocking().map_err(|e| anyhow!("mcp-server: {e:#}"))?;
             Ok(())
         }
         "help" => {
@@ -117,8 +115,7 @@ fn run() -> Result<()> {
 }
 
 fn open_project_command(raw_path: &str) -> Result<()> {
-    let path = resolve_dir(raw_path)
-        .with_context(|| format!("resolving path '{raw_path}'"))?;
+    let path = resolve_dir(raw_path).with_context(|| format!("resolving path '{raw_path}'"))?;
 
     let handshake_path = handshake_file_path().context("locating Flowstate handshake file")?;
     let handshake = read_handshake(&handshake_path)?;
@@ -176,8 +173,8 @@ fn resolve_dir(raw: &str) -> Result<PathBuf> {
     };
     let canonical = std::fs::canonicalize(&abs)
         .with_context(|| format!("path does not exist: {}", abs.display()))?;
-    let meta = std::fs::metadata(&canonical)
-        .with_context(|| format!("stat {}", canonical.display()))?;
+    let meta =
+        std::fs::metadata(&canonical).with_context(|| format!("stat {}", canonical.display()))?;
     if !meta.is_dir() {
         bail!("{} is not a directory", canonical.display());
     }

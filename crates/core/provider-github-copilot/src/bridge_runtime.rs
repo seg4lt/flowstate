@@ -175,9 +175,8 @@ fn provision_once() -> Result<BridgeRuntime> {
 /// would try to parse and explode on.
 fn rewrite_glue_in_place(cache_root: &Path) -> Result<()> {
     for name in ["index.js", "package.json"] {
-        let embedded = BridgeAssets::get(name).ok_or_else(|| {
-            anyhow!("embedded asset `{name}` missing — bridge build is broken")
-        })?;
+        let embedded = BridgeAssets::get(name)
+            .ok_or_else(|| anyhow!("embedded asset `{name}` missing — bridge build is broken"))?;
         let target = cache_root.join(name);
         let tmp = cache_root.join(format!("{name}.tmp"));
         if tmp.exists() {
@@ -185,9 +184,8 @@ fn rewrite_glue_in_place(cache_root: &Path) -> Result<()> {
         }
         fs::write(&tmp, embedded.data.as_ref())
             .with_context(|| format!("write {}", tmp.display()))?;
-        fs::rename(&tmp, &target).with_context(|| {
-            format!("rename {} -> {}", tmp.display(), target.display())
-        })?;
+        fs::rename(&tmp, &target)
+            .with_context(|| format!("rename {} -> {}", tmp.display(), target.display()))?;
     }
     Ok(())
 }

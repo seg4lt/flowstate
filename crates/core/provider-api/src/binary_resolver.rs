@@ -99,10 +99,12 @@ pub fn extra_search_paths() -> Vec<PathBuf> {
 /// the caller has already resolved would waste cycles and risk
 /// re-resolving to a different file if the user changed PATH.
 pub fn resolve_cli_command(name: &str) -> std::ffi::OsString {
-    let looks_like_path = std::path::Path::new(name)
-        .components()
-        .any(|c| matches!(c, std::path::Component::RootDir | std::path::Component::Prefix(_)))
-        || name.contains(std::path::MAIN_SEPARATOR);
+    let looks_like_path = std::path::Path::new(name).components().any(|c| {
+        matches!(
+            c,
+            std::path::Component::RootDir | std::path::Component::Prefix(_)
+        )
+    }) || name.contains(std::path::MAIN_SEPARATOR);
     if looks_like_path {
         return std::ffi::OsString::from(name);
     }
@@ -326,12 +328,7 @@ fn platform_fallbacks(name: &str) -> Vec<PathBuf> {
                 } else {
                     format!("{name}.{ext}")
                 };
-                paths.push(
-                    PathBuf::from(home)
-                        .join(".local")
-                        .join("bin")
-                        .join(leaf),
-                );
+                paths.push(PathBuf::from(home).join(".local").join("bin").join(leaf));
             }
         }
 
@@ -392,9 +389,7 @@ fn platform_fallbacks(name: &str) -> Vec<PathBuf> {
         // first (if set) and the default location.
         if let Some(pnpm_home) = std::env::var_os("PNPM_HOME") {
             for ext in ["exe", "cmd"] {
-                paths.push(
-                    PathBuf::from(&pnpm_home).join(format!("{name}.{ext}")),
-                );
+                paths.push(PathBuf::from(&pnpm_home).join(format!("{name}.{ext}")));
             }
         }
         if let Some(ref localappdata) = local_app_data {

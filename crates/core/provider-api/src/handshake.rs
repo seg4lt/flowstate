@@ -34,8 +34,8 @@ pub fn read_daemon_handshake(path: &Path) -> Result<DaemonHandshake, String> {
             path.display()
         ));
     }
-    let body = std::fs::read_to_string(path)
-        .map_err(|e| format!("read {}: {e}", path.display()))?;
+    let body =
+        std::fs::read_to_string(path).map_err(|e| format!("read {}: {e}", path.display()))?;
     serde_json::from_str(&body).map_err(|e| format!("parse handshake JSON: {e}"))
 }
 

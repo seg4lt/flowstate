@@ -1952,26 +1952,33 @@ mod tests {
             .to_string();
         store
             .record_turn(&sample_event(
-                "inside", "s1", ProviderKind::Claude, Some("m"), &inside, 10, 20, Some(0.01),
+                "inside",
+                "s1",
+                ProviderKind::Claude,
+                Some("m"),
+                &inside,
+                10,
+                20,
+                Some(0.01),
             ))
             .unwrap();
         store
             .record_turn(&sample_event(
-                "mid", "s2", ProviderKind::Claude, Some("m"), &mid, 10, 20, Some(0.01),
+                "mid",
+                "s2",
+                ProviderKind::Claude,
+                Some("m"),
+                &mid,
+                10,
+                20,
+                Some(0.01),
             ))
             .unwrap();
 
-        let from = (today - Duration::days(50))
-            .format("%Y-%m-%d")
-            .to_string();
-        let to = (today - Duration::days(30))
-            .format("%Y-%m-%d")
-            .to_string();
+        let from = (today - Duration::days(50)).format("%Y-%m-%d").to_string();
+        let to = (today - Duration::days(30)).format("%Y-%m-%d").to_string();
         let summary = store
-            .summary(
-                UsageRange::Custom { from, to },
-                UsageGroupBy::ByProvider,
-            )
+            .summary(UsageRange::Custom { from, to }, UsageGroupBy::ByProvider)
             .unwrap();
         assert_eq!(summary.totals.turn_count, 1);
     }
@@ -1986,22 +1993,32 @@ mod tests {
         // the user's selected days are fully covered.
         let store = UsageStore::in_memory().unwrap();
         let today = Utc::now();
-        let day_a = (today - Duration::days(10))
-            .format("%Y-%m-%d")
-            .to_string();
-        let day_b = (today - Duration::days(2))
-            .format("%Y-%m-%d")
-            .to_string();
+        let day_a = (today - Duration::days(10)).format("%Y-%m-%d").to_string();
+        let day_b = (today - Duration::days(2)).format("%Y-%m-%d").to_string();
         let at_a = format!("{day_a}T00:00:00Z");
         let at_b = format!("{day_b}T23:59:59Z");
         store
             .record_turn(&sample_event(
-                "a", "s1", ProviderKind::Claude, Some("m"), &at_a, 10, 20, Some(0.01),
+                "a",
+                "s1",
+                ProviderKind::Claude,
+                Some("m"),
+                &at_a,
+                10,
+                20,
+                Some(0.01),
             ))
             .unwrap();
         store
             .record_turn(&sample_event(
-                "b", "s2", ProviderKind::Claude, Some("m"), &at_b, 10, 20, Some(0.01),
+                "b",
+                "s2",
+                ProviderKind::Claude,
+                Some("m"),
+                &at_b,
+                10,
+                20,
+                Some(0.01),
             ))
             .unwrap();
 

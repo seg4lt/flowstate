@@ -468,8 +468,7 @@ impl PersistenceService {
             .plan
             .as_ref()
             .and_then(|p| serde_json::to_string(p).ok());
-        let permission_mode_str: Option<String> =
-            turn.permission_mode.map(permission_mode_to_str);
+        let permission_mode_str: Option<String> = turn.permission_mode.map(permission_mode_to_str);
         let reasoning_effort_str: Option<String> =
             turn.reasoning_effort.map(|e| e.as_str().to_string());
         let blocks_json: Option<String> = if turn.blocks.is_empty() {
@@ -2539,7 +2538,9 @@ mod tests {
         session.turns.push(mk_turn("t-user", TurnSource::User));
         session.turns.push(mk_turn("t-wake", TurnSource::Wakeup));
         session.turns.push(mk_turn("t-send", TurnSource::PeerSend));
-        session.turns.push(mk_turn("t-spawn", TurnSource::PeerSpawn));
+        session
+            .turns
+            .push(mk_turn("t-spawn", TurnSource::PeerSpawn));
         session.summary.turn_count = session.turns.len();
 
         service.upsert_session(session).await;

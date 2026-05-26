@@ -126,9 +126,7 @@ type DiscriminatedVariants = BTreeMap<String, (String, String)>;
 /// Walk every top-level schema looking for `anyOf: [{$ref}, ...]`
 /// patterns where each referenced object has a required `type`
 /// property declaring a `const` string. Those are tagged unions.
-fn find_discriminated_variants(
-    schemas: &serde_json::Map<String, Value>,
-) -> DiscriminatedVariants {
+fn find_discriminated_variants(schemas: &serde_json::Map<String, Value>) -> DiscriminatedVariants {
     let mut out: DiscriminatedVariants = BTreeMap::new();
     for (parent_name, schema) in schemas {
         let Some(any_of) = schema.get("anyOf").and_then(Value::as_array) else {
@@ -171,11 +169,7 @@ fn find_discriminated_variants(
 }
 
 /// Emit a top-level Rust definition for a schema component.
-fn emit_schema(
-    name: &str,
-    schema: &Value,
-    discriminated: &DiscriminatedVariants,
-) -> String {
+fn emit_schema(name: &str, schema: &Value, discriminated: &DiscriminatedVariants) -> String {
     if let Some(any_of) = schema.get("anyOf").and_then(Value::as_array) {
         return emit_any_of(name, any_of, schema);
     }
@@ -329,10 +323,7 @@ fn emit_object(name: &str, schema: &Value, strip_type: bool) -> String {
                 Some(format!("    #[serde(rename = \"{field}\")]\n")),
             )
         } else if needs_rename {
-            (
-                snake,
-                Some(format!("    #[serde(rename = \"{field}\")]\n")),
-            )
+            (snake, Some(format!("    #[serde(rename = \"{field}\")]\n")))
         } else {
             (field.clone(), None)
         };
@@ -340,9 +331,7 @@ fn emit_object(name: &str, schema: &Value, strip_type: bool) -> String {
         // Document the `const` discriminator so the `Auth` untagged
         // enum's tag mapping is obvious in rustdoc.
         if let Some(c) = prop.get("const").and_then(Value::as_str) {
-            out.push_str(&format!(
-                "    /// Const discriminator: `\"{c}\"`.\n"
-            ));
+            out.push_str(&format!("    /// Const discriminator: `\"{c}\"`.\n"));
         }
         if !is_required {
             out.push_str("    #[serde(skip_serializing_if = \"Option::is_none\", default)]\n");

@@ -414,7 +414,9 @@ pub enum RuntimeEvent {
     },
     /// The active goal for the session was cleared. Frontend drops its
     /// per-session goal entry on receipt.
-    ThreadGoalCleared { session_id: String },
+    ThreadGoalCleared {
+        session_id: String,
+    },
     /// An agent opened a backend PTY via `terminal_open`. The desktop
     /// UI should register a sidebar terminal thread (under the
     /// session's project, or General when unassigned) and attach the
@@ -779,7 +781,9 @@ pub enum ClientMessage {
     },
     /// Clear the active goal for `session_id`. Idempotent — clearing
     /// when no goal is active responds with `Ack`.
-    ClearGoal { session_id: String },
+    ClearGoal {
+        session_id: String,
+    },
 }
 
 /// The checkpoint-settings snapshot the daemon ships on

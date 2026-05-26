@@ -321,8 +321,23 @@ mod tests {
             Some("call-1".to_string()),
             Some("Bash".to_string()),
             Some(json!({"command": "tail -f /tmp/log", "run_in_background": true})),
-            None, None, None, None, None, None, None, None, None, None, None,
-            None, None, None, None, None, None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
             Some(true),
             None,
             None, // shell_status — irrelevant for tool_started events
@@ -358,8 +373,23 @@ mod tests {
             Some("call-2".to_string()),
             Some("Read".to_string()),
             Some(json!({"file_path": "/tmp/x"})),
-            None, None, None, None, None, None, None, None, None, None, None,
-            None, None, None, None, None, None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
             None, // bridge omits is_background for non-background calls
             None,
             None, // shell_status
@@ -391,11 +421,28 @@ mod tests {
             None,                       // delta
             Some("call-3".to_string()), // call_id
             // 19 Nones for positions 3 (name) through 21 (model):
-            None, None, None, None, None, None, None, None, None, None,
-            None, None, None, None, None, None, None, None, None,
-            None,                          // is_background
-            Some("bash_42".to_string()),   // bash_id
-            None,                          // shell_status
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,                        // is_background
+            Some("bash_42".to_string()), // bash_id
+            None,                        // shell_status
         )
         .await;
         let events = drain(&mut rx);
@@ -420,8 +467,25 @@ mod tests {
             "background_bash_registered",
             None,
             Some("call-4".to_string()),
-            None, None, None, None, None, None, None, None, None, None,
-            None, None, None, None, None, None, None, None, None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
             None, // is_background
             None, // bash_id absent — fail-open
             None, // shell_status

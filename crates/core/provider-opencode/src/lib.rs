@@ -467,14 +467,13 @@ impl OpenCodeAdapter {
                         let mut command_arr: Vec<serde_json::Value> =
                             vec![serde_json::Value::String(cmd.clone())];
                         command_arr.extend(
-                            cfg.args.iter().map(|a| serde_json::Value::String(a.clone())),
+                            cfg.args
+                                .iter()
+                                .map(|a| serde_json::Value::String(a.clone())),
                         );
                         let mut obj = serde_json::Map::new();
                         obj.insert("type".to_string(), serde_json::json!("local"));
-                        obj.insert(
-                            "command".to_string(),
-                            serde_json::Value::Array(command_arr),
-                        );
+                        obj.insert("command".to_string(), serde_json::Value::Array(command_arr));
                         if let Some(env) = &cfg.env {
                             if let Ok(env_value) = serde_json::to_value(env) {
                                 obj.insert("environment".to_string(), env_value);
@@ -1020,10 +1019,7 @@ impl IdleWatcher {
             // between the check and the await — same lost-wake-up
             // pattern `ensure_server` itself uses (see line ~582).
             let notified_ready = ready.notified();
-            let slot_is_running = matches!(
-                &*slot_arc.lock().await,
-                ServerSlot::Running(_)
-            );
+            let slot_is_running = matches!(&*slot_arc.lock().await, ServerSlot::Running(_));
             if !slot_is_running {
                 notified_ready.await;
                 continue;
@@ -1208,11 +1204,7 @@ impl ProviderAdapter for OpenCodeAdapter {
         let mut version_cmd = tokio::process::Command::new(&binary);
         zenui_provider_api::hide_console_window_tokio(&mut version_cmd);
         version_cmd.env("PATH", zenui_provider_api::path_with_extras(&[]));
-        let version = match version_cmd
-            .arg("--version")
-            .output()
-            .await
-        {
+        let version = match version_cmd.arg("--version").output().await {
             Ok(out) => zenui_provider_api::helpers::first_non_empty_line(&out.stdout)
                 .or_else(|| zenui_provider_api::helpers::first_non_empty_line(&out.stderr)),
             Err(err) => {
@@ -1565,11 +1557,7 @@ impl ProviderAdapter for OpenCodeAdapter {
             Some(id) => id,
             None => {
                 client
-                    .create_session(
-                        &cwd_str,
-                        session.summary.model.as_deref(),
-                        permission_mode,
-                    )
+                    .create_session(&cwd_str, session.summary.model.as_deref(), permission_mode)
                     .await?
             }
         };
@@ -1651,9 +1639,7 @@ impl ProviderAdapter for OpenCodeAdapter {
 
         Ok(ProviderTurnOutput {
             output,
-            provider_state: Some(Self::provider_state_for(
-                native_id, generation, &cwd_str,
-            )),
+            provider_state: Some(Self::provider_state_for(native_id, generation, &cwd_str)),
         })
     }
 
@@ -1863,17 +1849,20 @@ mod tests {
 
     #[test]
     fn provider_state_for_tags_generation_and_directory_metadata() {
-        let state =
-            OpenCodeAdapter::provider_state_for("ses_abc".into(), 7, "/Users/me/proj");
+        let state = OpenCodeAdapter::provider_state_for("ses_abc".into(), 7, "/Users/me/proj");
         assert_eq!(state.native_thread_id.as_deref(), Some("ses_abc"));
         let metadata = state.metadata.as_ref().expect("metadata present");
         assert_eq!(
-            metadata.get(GENERATION_METADATA_KEY).and_then(|v| v.as_u64()),
+            metadata
+                .get(GENERATION_METADATA_KEY)
+                .and_then(|v| v.as_u64()),
             Some(7),
             "generation tag missing from metadata"
         );
         assert_eq!(
-            metadata.get(DIRECTORY_METADATA_KEY).and_then(|v| v.as_str()),
+            metadata
+                .get(DIRECTORY_METADATA_KEY)
+                .and_then(|v| v.as_str()),
             Some("/Users/me/proj"),
             "directory tag missing from metadata"
         );
@@ -2107,15 +2096,18 @@ mod tests {
         // `native_id_if_current_generation_and_cwd` can read back.
         // Catches regressions where the metadata key constants drift
         // between writer and reader.
-        let state =
-            OpenCodeAdapter::provider_state_for("ses_abc".into(), 3, "/Users/me/work");
+        let state = OpenCodeAdapter::provider_state_for("ses_abc".into(), 3, "/Users/me/work");
         let metadata = state.metadata.as_ref().expect("metadata present");
         assert_eq!(
-            metadata.get(DIRECTORY_METADATA_KEY).and_then(|v| v.as_str()),
+            metadata
+                .get(DIRECTORY_METADATA_KEY)
+                .and_then(|v| v.as_str()),
             Some("/Users/me/work")
         );
         assert_eq!(
-            metadata.get(GENERATION_METADATA_KEY).and_then(|v| v.as_u64()),
+            metadata
+                .get(GENERATION_METADATA_KEY)
+                .and_then(|v| v.as_u64()),
             Some(3)
         );
     }

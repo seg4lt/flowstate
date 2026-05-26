@@ -174,4 +174,3 @@ pub async fn probe_cli(options: ProbeCliOptions<'_>) -> ProviderStatus {
         }
     }
 }
-

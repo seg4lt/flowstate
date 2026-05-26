@@ -84,9 +84,7 @@ pub fn read_running_flowstate_ipc() -> Result<OrchestrationIpcInfo, String> {
 /// Binary MCP configs must invoke the **`flow` CLI**, not the
 /// `flowstate` GUI binary — macOS app bundles do not reliably speak
 /// MCP over stdio when spawned by Copilot/Claude.
-fn resolve_mcp_proxy_command(
-    hs: &crate::handshake::DaemonHandshake,
-) -> Result<PathBuf, String> {
+fn resolve_mcp_proxy_command(hs: &crate::handshake::DaemonHandshake) -> Result<PathBuf, String> {
     if let Some(home) = dirs::home_dir() {
         let installed = home.join(".local").join("bin").join(flow_binary_name());
         if installed.is_file() {
@@ -112,22 +110,16 @@ fn resolve_mcp_proxy_command(
             return Ok(sibling);
         }
     }
-    Err(
-        "could not find the `flow` CLI binary.\n\
+    Err("could not find the `flow` CLI binary.\n\
          In Flowstate: Settings → Command line → Install for me, then run `flow mcp-setup` again.\n\
          If Install fails, rebuild/reinstall the app so the bundle includes \
          Contents/MacOS/flow next to flowstate.\n\
          Do not point MCP configs at the flowstate binary — use `flow mcp-server` only."
-            .to_string(),
-    )
+        .to_string())
 }
 
 fn flow_binary_name() -> &'static str {
-    if cfg!(windows) {
-        "flow.exe"
-    } else {
-        "flow"
-    }
+    if cfg!(windows) { "flow.exe" } else { "flow" }
 }
 
 fn is_flow_binary(path: &Path) -> bool {
@@ -148,10 +140,7 @@ fn resolve_flowstate_executable(handshake_path: Option<&str>) -> Result<PathBuf,
         }
     }
     let current = std::env::current_exe().map_err(|e| format!("resolve current_exe: {e}"))?;
-    let file_name = current
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("");
+    let file_name = current.file_name().and_then(|n| n.to_str()).unwrap_or("");
     if file_name == "flowstate" || file_name == "flowstate.exe" {
         return Ok(current);
     }
@@ -165,20 +154,15 @@ fn resolve_flowstate_executable(handshake_path: Option<&str>) -> Result<PathBuf,
             return Ok(sibling);
         }
     }
-    Err(
-        "could not resolve the flowstate binary path. \
+    Err("could not resolve the flowstate binary path. \
          Relaunch Flowstate and run `flow mcp-setup` again, or invoke \
          `flowstate mcp-setup` from the app bundle."
-            .to_string(),
-    )
+        .to_string())
 }
 
 /// Merge or remove the flowstate MCP entry in every supported provider
 /// global config file.
-pub fn run_mcp_setup(
-    info: &OrchestrationIpcInfo,
-    options: McpSetupOptions,
-) -> McpSetupReport {
+pub fn run_mcp_setup(info: &OrchestrationIpcInfo, options: McpSetupOptions) -> McpSetupReport {
     let session_id = TERMINAL_MCP_SESSION_ID;
     let mut targets = Vec::new();
     targets.push(setup_claude_json(info, session_id, options));
@@ -252,11 +236,7 @@ fn setup_codex_toml(
     }
     if !options.remove && !parent.exists() {
         if let Err(e) = std::fs::create_dir_all(&parent) {
-            return target_failed(
-                provider,
-                path,
-                format!("create {}: {e}", parent.display()),
-            );
+            return target_failed(provider, path, format!("create {}: {e}", parent.display()));
         }
     }
     let mut doc = match std::fs::read_to_string(&path) {
@@ -368,7 +348,11 @@ fn merge_json_mcp_servers(
     let entry_value = match serde_json::to_value(&entry) {
         Ok(v) => v,
         Err(e) => {
-            return target_failed(provider, path.to_path_buf(), format!("serialize entry: {e}"))
+            return target_failed(
+                provider,
+                path.to_path_buf(),
+                format!("serialize entry: {e}"),
+            );
         }
     };
     let servers = root
@@ -420,29 +404,27 @@ fn merge_json_mcp_servers_copilot(
         Err(result) => return result,
     };
 
-    let entry_value = match serde_json::to_value(flowstate_mcp_proxy_entry(
-        &info.executable_path,
-        session_id,
-    )) {
-        Ok(v) => v,
-        Err(e) => {
-            return target_failed(
-                PROVIDER,
-                path.to_path_buf(),
-                format!("serialize entry: {e}"),
-            )
-        }
-    };
-    let mut entry = entry_value
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
+    let entry_value =
+        match serde_json::to_value(flowstate_mcp_proxy_entry(&info.executable_path, session_id)) {
+            Ok(v) => v,
+            Err(e) => {
+                return target_failed(
+                    PROVIDER,
+                    path.to_path_buf(),
+                    format!("serialize entry: {e}"),
+                );
+            }
+        };
+    let mut entry = entry_value.as_object().cloned().unwrap_or_default();
     entry.insert("type".to_string(), Value::String("local".to_string()));
     entry.insert(
         "tools".to_string(),
         Value::Array(vec![Value::String("*".to_string())]),
     );
-    entry.insert("tools".to_string(), Value::Array(vec![Value::String("*".to_string())]));
+    entry.insert(
+        "tools".to_string(),
+        Value::Array(vec![Value::String("*".to_string())]),
+    );
 
     let servers = root
         .entry("mcpServers")
@@ -468,7 +450,10 @@ fn merge_json_mcp_servers_copilot(
     )
 }
 
-fn read_json_root(path: &Path, provider: &'static str) -> Result<Map<String, Value>, McpSetupTargetResult> {
+fn read_json_root(
+    path: &Path,
+    provider: &'static str,
+) -> Result<Map<String, Value>, McpSetupTargetResult> {
     match std::fs::read_to_string(path) {
         Ok(text) => serde_json::from_str(&text).map_err(|e| McpSetupTargetResult {
             provider,
@@ -665,7 +650,11 @@ where
     let info = read_running_flowstate_ipc()?;
     let report = run_mcp_setup(&info, options);
     print_report(&report);
-    if report.targets.iter().any(|t| matches!(t.action, McpSetupAction::Failed(_))) {
+    if report
+        .targets
+        .iter()
+        .any(|t| matches!(t.action, McpSetupAction::Failed(_)))
+    {
         return Err("one or more provider configs failed — see messages above".to_string());
     }
     Ok(report)
@@ -714,7 +703,11 @@ fn print_report(report: &McpSetupReport) {
             McpSetupAction::Removed => "removed",
             McpSetupAction::Unchanged => "unchanged",
             McpSetupAction::Skipped(msg) => {
-                eprintln!("  {:<16} {} — skipped ({msg})", t.provider, t.path.display());
+                eprintln!(
+                    "  {:<16} {} — skipped ({msg})",
+                    t.provider,
+                    t.path.display()
+                );
                 continue;
             }
             McpSetupAction::Failed(msg) => {
@@ -722,11 +715,7 @@ fn print_report(report: &McpSetupReport) {
                 continue;
             }
         };
-        eprintln!(
-            "  {:<16} {} — {action}",
-            t.provider,
-            t.path.display()
-        );
+        eprintln!("  {:<16} {} — {action}", t.provider, t.path.display());
     }
 }
 
@@ -775,7 +764,10 @@ mod tests {
         assert_eq!(result.action, McpSetupAction::Written);
         let parsed: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let flowstate = parsed["mcpServers"]["flowstate"].as_object().unwrap();
-        assert_eq!(flowstate["command"], "/Applications/Flowstate.app/Contents/MacOS/flowstate");
+        assert_eq!(
+            flowstate["command"],
+            "/Applications/Flowstate.app/Contents/MacOS/flowstate"
+        );
     }
 
     #[test]

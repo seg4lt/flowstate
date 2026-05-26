@@ -155,7 +155,8 @@ impl Config {
                 http_base = Some(hs.base_url);
             }
             if session_id.is_none() {
-                session_id = Some(zenui_provider_api::mcp_setup::TERMINAL_MCP_SESSION_ID.to_string());
+                session_id =
+                    Some(zenui_provider_api::mcp_setup::TERMINAL_MCP_SESSION_ID.to_string());
             }
             // Parent-liveness watchdog: use the running app's pid from
             // handshake, not a stale value from an old mcp-setup write.
