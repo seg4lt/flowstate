@@ -414,49 +414,32 @@ function encodeSgrWheel(
   return `\x1b[<${btn};${col};${row}M`;
 }
 
-function wheelLineSteps(event: WheelEvent, rowHeightPx: number): number {
-  let delta = event.deltaY;
-  if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) {
-    return Math.max(1, Math.round(Math.abs(delta)));
-  }
-  if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) {
-    return Math.max(1, Math.round(Math.abs(delta) * 3));
-  }
-  const rh = rowHeightPx > 0 ? rowHeightPx : 17;
-  return Math.max(1, Math.min(8, Math.round(Math.abs(delta) / rh)));
-}
-
 /** Forward trackpad / wheel into a full-screen TUI on the alt buffer. */
 function forwardAltScreenWheel(
   wt: WTerm,
   host: HTMLElement,
   event: WheelEvent,
-  rowHeightPx: number,
 ): boolean {
   const input = wtermInput(wt);
   if (!input) return false;
 
   const core = internalBridge(wt);
+  if (!core) return false;
+
+  // Always emit SGR wheel reports on the alt screen. The old cursor-key
+  // fallback (\x1b[A / \x1b[B) ran before Copilot finished enabling mouse
+  // mode and triggered its "scroll wheel is sending arrow keys" warning.
+  // Modern TUIs (copilot, claude, fzf) expect button 64/65 wheel events once
+  // ?1006h is active; if mouse mode is off, the sequences are harmless.
   const direction = event.deltaY < 0 ? "up" : "down";
-  const useSgr = sgrMouseEnabled.get(wt) === true && core != null;
-
-  if (useSgr && core) {
-    const { col, row } = wheelCellFromEvent(host, event, core);
-    input.onData(
-      encodeSgrWheel(direction, col, row, {
-        shift: event.shiftKey,
-        alt: event.altKey,
-        ctrl: event.ctrlKey,
-      }),
-    );
-    return true;
-  }
-
-  const steps = wheelLineSteps(event, rowHeightPx);
-  const seq = direction === "up" ? "\x1b[A" : "\x1b[B";
-  for (let i = 0; i < steps; i++) {
-    input.onData(seq);
-  }
+  const { col, row } = wheelCellFromEvent(host, event, core);
+  input.onData(
+    encodeSgrWheel(direction, col, row, {
+      shift: event.shiftKey,
+      alt: event.altKey,
+      ctrl: event.ctrlKey,
+    }),
+  );
   return true;
 }
 
@@ -630,11 +613,10 @@ export function bindWTermWheelScroll(
   const onWheel = (event: WheelEvent) => {
     if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
 
-    // Full-screen TUIs use the alt buffer — DOM scrollback is frozen. When the
-    // app enables SGR mouse mode, send wheel events it can scroll smoothly;
-    // otherwise move line-by-line with cursor keys (trackpad-sized steps).
+    // Full-screen TUIs use the alt buffer — DOM scrollback is frozen. Send
+    // SGR wheel reports so copilot/claude/fzf can scroll the alt screen.
     if (wt.bridge?.usingAltScreen()) {
-      if (forwardAltScreenWheel(wt, host, event, rowHeight())) {
+      if (forwardAltScreenWheel(wt, host, event)) {
         event.preventDefault();
         event.stopPropagation();
       }
