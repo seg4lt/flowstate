@@ -9,10 +9,6 @@ import {
   rowsAfterViewportOverflowCheck,
   type TerminalDimensions,
 } from "@/lib/terminal/resizeSync";
-import {
-  captureTerminalScroll,
-  restoreTerminalScroll,
-} from "@/lib/terminal/terminalScroll";
 import { useFlowstateTerminalAdapter } from "@/lib/terminal/terminalAdapter";
 import { patchWTermClipboard } from "@/lib/terminal/terminalClipboard";
 import { shouldAutoFocusTerminal } from "@/lib/terminal-focus";
@@ -24,6 +20,7 @@ import {
   type TerminalActivityStatus,
 } from "@/lib/terminal/terminal-activity";
 import {
+  applyWTermPatches,
   bindWTermScrollGuard,
   bindWTermWheelScroll,
   measureRowHeight,
@@ -78,7 +75,6 @@ export function useWTermTerminal({
   const onExitRef = React.useRef(onExit);
   const onNotificationChangeRef = React.useRef(onNotificationChange);
   const isVisibleRef = React.useRef(isVisible);
-  const savedScrollTopRef = React.useRef(0);
   const wasTabVisibleRef = React.useRef(isVisible);
   const rowHeightRef = React.useRef(17);
   const unbindScrollRef = React.useRef<(() => void) | null>(null);
@@ -304,6 +300,7 @@ export function useWTermTerminal({
         },
       });
       rowHeightRef.current = measureRowHeight(element);
+      applyWTermPatches(wt, element);
       unbindScrollRef.current?.();
       unbindWheelRef.current?.();
       unbindScrollRef.current = bindWTermScrollGuard(wt, element);
@@ -346,11 +343,11 @@ export function useWTermTerminal({
     const becameVisible = isVisible && !wasVisible;
 
     if (element) {
-      if (!isVisible && wasVisible) {
-        savedScrollTopRef.current = captureTerminalScroll(element);
-      }
       if (becameVisible) {
-        restoreTerminalScroll(element, savedScrollTopRef.current);
+        const wt = ref.current?.instance;
+        if (wt) {
+          stickWTermToBottom(wt);
+        }
         syncContainerSize();
       }
     }

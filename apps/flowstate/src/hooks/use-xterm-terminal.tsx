@@ -1,14 +1,8 @@
 import * as React from "react";
-import { Terminal as XTerm, type IDisposable, type ITerminalAddon } from "@xterm/xterm";
-import { FitAddon } from "@xterm/addon-fit";
-import { WebglAddon } from "@xterm/addon-webgl";
+import { Terminal as XTerm, type IDisposable } from "@xterm/xterm";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { useTheme } from "@/hooks/use-theme";
-import {
-  captureTerminalScroll,
-  restoreTerminalScroll,
-} from "@/lib/terminal/terminalScroll";
 import { useFlowstateTerminalAdapter } from "@/lib/terminal/terminalAdapter";
 import { bindTerminalPaste } from "@/lib/terminal/terminalClipboard";
 import { shouldAutoFocusTerminal } from "@/lib/terminal-focus";
@@ -101,21 +95,91 @@ function getViewport(term: XTerm | null): HTMLElement | null {
   return term?.element?.querySelector<HTMLElement>(".xterm-viewport") ?? null;
 }
 
-function loadFastRenderer(term: XTerm): ITerminalAddon | null {
-  try {
-    const webgl = new WebglAddon();
-    const contextLossDisposable = webgl.onContextLoss(() => {
-      contextLossDisposable.dispose();
-      webgl.dispose();
-      term.refresh(0, term.rows - 1);
-    });
-    term.loadAddon(webgl);
-    return webgl;
-  } catch (error) {
-    console.warn("[terminal] xterm WebGL renderer unavailable", error);
+function xtermCellSize(term: XTerm): { width: number; height: number } | null {
+  const core = (term as unknown as {
+    _core?: {
+      _renderService?: {
+        dimensions?: {
+          css?: { cell?: { width?: number; height?: number } };
+        };
+      };
+    };
+  })._core;
+  const cell = core?._renderService?.dimensions?.css?.cell;
+  if (cell?.width && cell.height && cell.width > 0 && cell.height > 0) {
+    return { width: cell.width, height: cell.height };
   }
 
-  return null;
+  const screen = term.element?.querySelector<HTMLElement>(".xterm-screen");
+  if (!screen || term.cols <= 0 || term.rows <= 0) return null;
+  const rect = screen.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  return { width: rect.width / term.cols, height: rect.height / term.rows };
+}
+
+function xtermCore(term: XTerm): {
+  scrollToBottom?: (disableSmoothScroll?: boolean) => void;
+  _charSizeService?: { measure: () => void };
+  _renderService?: {
+    handleCharSizeChanged?: () => void;
+    handleResize?: (cols: number, rows: number) => void;
+  };
+} | null {
+  return (term as unknown as { _core?: object })._core ?? null;
+}
+
+function forceXtermCharMeasure(term: XTerm): void {
+  const core = xtermCore(term);
+  core?._charSizeService?.measure();
+  core?._renderService?.handleCharSizeChanged?.();
+  core?._renderService?.handleResize?.(term.cols, term.rows);
+}
+
+function forceXtermScrollToBottom(term: XTerm): void {
+  const core = xtermCore(term);
+  if (core?.scrollToBottom) {
+    core.scrollToBottom(true);
+  } else {
+    term.scrollToBottom();
+  }
+}
+
+function visibleContentSize(element: HTMLElement): {
+  width: number;
+  height: number;
+} {
+  const rect = element.getBoundingClientRect();
+  const style = getComputedStyle(element);
+  const paddingX =
+    (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+  const paddingY =
+    (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+  const borderX =
+    (parseFloat(style.borderLeftWidth) || 0) +
+    (parseFloat(style.borderRightWidth) || 0);
+  const borderY =
+    (parseFloat(style.borderTopWidth) || 0) +
+    (parseFloat(style.borderBottomWidth) || 0);
+  return {
+    width: Math.max(0, rect.width - paddingX - borderX),
+    height: Math.max(0, rect.height - paddingY - borderY),
+  };
+}
+
+function fitXtermToContainer(term: XTerm, container: HTMLElement): void {
+  const cell = xtermCellSize(term);
+  if (!cell) return;
+
+  // xterm rounds canvas dimensions to device pixels. A tiny gutter prevents
+  // allocating a row/column that renders just outside the clipped host.
+  const gutterPx = 2;
+  const { width, height } = visibleContentSize(container);
+  const cols = Math.max(2, Math.floor((width - gutterPx) / cell.width));
+  const rows = Math.max(1, Math.floor((height - gutterPx) / cell.height));
+  if (term.cols !== cols || term.rows !== rows) {
+    term.resize(cols, rows);
+    forceXtermCharMeasure(term);
+  }
 }
 
 export function useXtermTerminal({
@@ -133,9 +197,7 @@ export function useXtermTerminal({
   const { resolvedTheme } = useTheme();
   const containerRef = React.useRef<HTMLDivElement>(null);
   const termRef = React.useRef<XTerm | null>(null);
-  const fitRef = React.useRef<FitAddon | null>(null);
   const initialThemeRef = React.useRef(resolvedTheme);
-  const savedScrollTopRef = React.useRef(0);
   const wasTabVisibleRef = React.useRef(isVisible);
   const onTitleChangeRef = React.useRef(onTitleChange);
   const onExitRef = React.useRef(onExit);
@@ -207,7 +269,13 @@ export function useXtermTerminal({
 
   const attachTerminalId = backendTerminalId(tabId);
   const write = React.useCallback((data: string | Uint8Array) => {
-    termRef.current?.write(data);
+    const term = termRef.current;
+    if (!term) return;
+    term.write(data, () => {
+      if (isVisibleRef.current) {
+        forceXtermScrollToBottom(term);
+      }
+    });
   }, []);
   const { onReady, onData, onBinary, onResize, adapterRef } =
     useFlowstateTerminalAdapter(write, {
@@ -258,11 +326,14 @@ export function useXtermTerminal({
 
   const fitAndResize = React.useCallback(() => {
     const term = termRef.current;
-    const fit = fitRef.current;
     const container = containerRef.current;
-    if (!term || !fit || !container) return;
+    if (!term || !container) return;
     if (container.getBoundingClientRect().width < 1) return;
-    fit.fit();
+    forceXtermCharMeasure(term);
+    fitXtermToContainer(term, container);
+    if (isVisibleRef.current) {
+      forceXtermScrollToBottom(term);
+    }
     onResize(term.cols, term.rows);
   }, [onResize]);
 
@@ -272,7 +343,6 @@ export function useXtermTerminal({
 
     let disposed = false;
     const disposables: IDisposable[] = [];
-    const fit = new FitAddon();
     const term = new XTerm({
       cols: 80,
       rows: 24,
@@ -291,21 +361,31 @@ export function useXtermTerminal({
     });
 
     termRef.current = term;
-    fitRef.current = fit;
-    term.loadAddon(fit);
     const unicode = new Unicode11Addon();
     term.loadAddon(unicode);
     term.unicode.activeVersion = "11";
     term.loadAddon(new WebLinksAddon());
-    loadFastRenderer(term);
 
     disposables.push(term.onData(onData));
     disposables.push(term.onBinary(onBinary));
     disposables.push(term.onResize(({ cols, rows }) => onResize(cols, rows)));
+    disposables.push(
+      term.onWriteParsed(() => {
+        if (isVisibleRef.current) {
+          forceXtermScrollToBottom(term);
+        }
+      }),
+    );
     disposables.push(term.onTitleChange((title) => onTitleChangeRef.current(title)));
 
     term.open(container);
     fitAndResize();
+    void document.fonts?.ready.then(() => {
+      if (disposed) return;
+      forceXtermCharMeasure(term);
+      fitAndResize();
+      term.refresh(0, term.rows - 1);
+    });
     void onReady({
       element: term.element ?? container,
       cols: term.cols,
@@ -334,7 +414,6 @@ export function useXtermTerminal({
         disposable.dispose();
       }
       term.dispose();
-      fitRef.current = null;
       termRef.current = null;
     };
   }, [
@@ -373,12 +452,11 @@ export function useXtermTerminal({
     const viewport = getViewport(term);
 
     if (viewport) {
-      if (!isVisible && wasVisible) {
-        savedScrollTopRef.current = captureTerminalScroll(viewport);
-      }
       if (becameVisible) {
         fitAndResize();
-        restoreTerminalScroll(viewport, savedScrollTopRef.current);
+        if (term) {
+          forceXtermScrollToBottom(term);
+        }
       }
     }
 
