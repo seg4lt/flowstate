@@ -22,6 +22,11 @@
   outline: none;
 }
 
+.flowstate-terminal-dock-panel .flowstate-xterm-container,
+.flowstate-terminal-thread-panel .flowstate-xterm-container {
+  padding: 0;
+}
+
 .flowstate-xterm-container .xterm-viewport {
   background: transparent !important;
 }
