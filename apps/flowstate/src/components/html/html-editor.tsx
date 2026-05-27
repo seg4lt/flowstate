@@ -126,14 +126,17 @@ function withProjectBase(
   filePath: string,
 ): string {
   const baseHref = projectBaseHref(projectPath, filePath);
-  if (!baseHref) return html;
-  // Cheap pre-check: if the author already wrote a <base>, bail.
-  // Using a non-greedy regex over the first ~kilobyte is enough —
-  // <base> is supposed to live in <head>, so it shows up early or
-  // not at all.
-  if (/<base\b[^>]*\bhref\s*=/i.test(html.slice(0, 4096))) return html;
 
-  const tag = `<base href="${escapeAttr(baseHref)}">`;
+  // Cheap pre-check: if the author already wrote a <base href>, leave it
+  // alone but we still need target="_self" further below.
+  const authorHasBase = /<base\b[^>]*\bhref\s*=/i.test(html.slice(0, 4096));
+  if (authorHasBase) return html;
+
+  // `target="_self"` keeps named-anchor clicks (#section) inside the
+  // srcdoc iframe instead of navigating the parent Tauri window.
+  const tag = baseHref
+    ? `<base href="${escapeAttr(baseHref)}" target="_self">`
+    : `<base target="_self">`;
 
   // Prefer to splice immediately after the opening <head> so the
   // base is in scope for every subsequent <link>/<script>/<a>.
@@ -218,7 +221,7 @@ export function HtmlEditor({
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-1 border-b border-border bg-background px-2 py-1">
+      <div className="flex shrink-0 items-center justify-center gap-2 border-b border-border bg-background px-2 py-2">
         <ToggleButton
           active={mode === "code"}
           onClick={() => setMode("code")}
@@ -229,9 +232,6 @@ export function HtmlEditor({
           onClick={showPreview}
           label="Preview"
         />
-        <span className="ml-2 text-[10px] text-muted-foreground">
-          Unsandboxed preview: scripts, forms, popups, and navigation are allowed.
-        </span>
       </div>
       {/*
         Both panes are mounted at all times; we toggle visibility
@@ -277,7 +277,7 @@ function ToggleButton({
   return (
     <Button
       type="button"
-      size="xs"
+      size="sm"
       variant={active ? "secondary" : "ghost"}
       onClick={onClick}
       aria-pressed={active}
