@@ -118,8 +118,6 @@ const sessionContextOpen = new Map<string, boolean>();
 // wondering if anything is happening.
 const STUCK_TIMEOUT_MS = 45_000;
 
-/** Cap for the overlay footer (queue stack, prompts, composer). */
-const CHAT_FOOTER_MAX_HEIGHT_PX = 300;
 
 // Diff-panel sizing. Clamped so neither the chat column nor the diff
 // pane can collapse to nothing when the user drags the handle.
@@ -2213,8 +2211,7 @@ export function ChatView({ sessionId }: { sessionId: string }) {
             from the transcript pane above. */}
         <div
           ref={chatFooterRef}
-          className="absolute inset-x-0 bottom-0 z-20 flex flex-col overflow-y-auto border-t border-border/50 bg-background"
-          style={{ maxHeight: CHAT_FOOTER_MAX_HEIGHT_PX }}
+          className="absolute inset-x-0 bottom-0 z-20 flex flex-col border-t border-border/50 bg-background"
         >
       {pendingQuestion && (
         <QuestionPrompt

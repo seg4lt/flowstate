@@ -1349,10 +1349,9 @@ export function ChatInput({
     !hasContent || disabled || providerDisabled || archived;
 
   return (
-    // Queued chips float above the composer (absolute) so adding a message
-    // while a turn is running does not grow this flex child and shrink the
-    // message list — that resize fought Virtuoso's followOutput during
-    // streaming and made the pane jitter up and down.
+    // Queued chips float above the composer (absolute bottom-full) so they
+    // never push the textarea out of view. The chatFooterRef parent has no
+    // overflow constraint so the panel is never clipped.
     //
     // The wrapper is a bounded flex column rather than `shrink-0` so the
     // composer yields when its parent's column runs out of room — without
