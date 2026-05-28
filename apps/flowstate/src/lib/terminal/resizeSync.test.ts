@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  fitColsToWidth,
-  fitRowsToHeight,
-  measureTerminalGrid,
-  resolvedRowHeightPx,
-} from "./resizeSync";
+import { fitColsToWidth, fitRowsToHeight } from "./resizeSync";
 
 describe("fitRowsToHeight", () => {
   it("shrinks rows when floor over-estimates fit", () => {
@@ -49,42 +44,5 @@ describe("fitColsToWidth", () => {
   it("keeps a valid minimum for unusable measurements", () => {
     expect(fitColsToWidth(800, 0)).toBe(1);
     expect(fitColsToWidth(Number.NaN, 9)).toBe(1);
-  });
-});
-
-describe("resolvedRowHeightPx", () => {
-  it("reads --term-row-height from the host when rows are not mounted yet", () => {
-    const host = document.createElement("div");
-    host.className = "wterm flowstate-terminal-host";
-    host.style.setProperty("--term-row-height", "17px");
-    host.style.fontSize = "13px";
-    document.body.appendChild(host);
-    expect(resolvedRowHeightPx(host)).toBe(17);
-    host.remove();
-  });
-});
-
-describe("measureTerminalGrid", () => {
-  it("uses host clientHeight and row height for row count", () => {
-    const container = document.createElement("div");
-    const host = document.createElement("div");
-    host.className = "wterm flowstate-terminal-host";
-    host.style.setProperty("--term-row-height", "17px");
-    host.style.width = "400px";
-    host.style.height = "200px";
-    host.style.padding = "0";
-    container.style.width = "400px";
-    container.style.height = "200px";
-    container.appendChild(host);
-    document.body.appendChild(container);
-
-    Object.defineProperty(host, "clientHeight", { value: 200, configurable: true });
-    Object.defineProperty(host, "clientWidth", { value: 400, configurable: true });
-    Object.defineProperty(container, "clientWidth", { value: 400, configurable: true });
-
-    const measured = measureTerminalGrid(container, host);
-    expect(measured).not.toBeNull();
-    expect(measured!.rows).toBe(Math.floor((200 - 1) / 17));
-    container.remove();
   });
 });

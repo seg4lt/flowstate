@@ -1,4 +1,4 @@
-/** True when keyboard focus is inside an integrated terminal (wterm hidden textarea). */
+/** True when keyboard focus is inside an integrated terminal. */
 export function isTerminalFocused(): boolean {
   const el = document.activeElement;
   if (!(el instanceof HTMLElement)) return false;
@@ -26,8 +26,8 @@ export function blurIntegratedTerminals(): void {
   }
 }
 
-/** Whether wterm should auto-focus the shell right now. Only block while the
- *  one-shot comment popup is mounted — not for other side-panel UI. */
+/** Whether the terminal should auto-focus the shell right now. Only blocks while
+ *  a one-shot comment popup is mounted. */
 export function shouldAutoFocusTerminal(): boolean {
   return !isReviewCommentOpen();
 }
