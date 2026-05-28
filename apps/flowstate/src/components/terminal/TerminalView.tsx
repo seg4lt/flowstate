@@ -703,7 +703,12 @@ export function TerminalView({ terminalId }: TerminalViewProps) {
         </div>
 
         {codeViewOpen && (
-          <div className="relative z-20 flex min-h-0 shrink-0">
+          <div
+            className={cn(
+              "relative z-20 flex min-h-0 min-w-0",
+              codeViewFullscreen ? "flex-1" : "shrink-0",
+            )}
+          >
             {!codeViewFullscreen && (
               <PanelDragHandle
                 containerRef={splitContainerRef}

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Columns2, Minimize2, Rows2, X } from "lucide-react";
+import { Columns2, Minimize2, PanelRight, PanelRightClose, Rows2, X } from "lucide-react";
 import type { PaneIndex, Tab } from "./use-editor-tabs";
 
 // Horizontal tab strip for one editor pane.
@@ -31,6 +31,9 @@ export interface TabBarProps {
   /** Panel-level unexpand — pinned to the tab bar when the host
    *  code view is fullscreen. */
   onUnexpand?: () => void;
+  /** Embedded fullscreen — toggle the file tree from the tab bar. */
+  fileTreeCollapsed?: boolean;
+  onToggleFileTree?: () => void;
 }
 
 const TAB_DRAG_MIME = "application/x-flowstate-tab";
@@ -58,6 +61,8 @@ export function TabBar({
   onFocus,
   onDropTab,
   onUnexpand,
+  fileTreeCollapsed,
+  onToggleFileTree,
 }: TabBarProps) {
   const activeTabRef = React.useRef<HTMLButtonElement | null>(null);
   const [dragOver, setDragOver] = React.useState(false);
@@ -237,6 +242,28 @@ export function TabBar({
               <Rows2 className="h-3 w-3" />
             </button>
           )}
+        </div>
+      )}
+      {onToggleFileTree && (
+        <div className="flex shrink-0 items-center border-l border-border">
+          <button
+            type="button"
+            onClick={onToggleFileTree}
+            title={
+              fileTreeCollapsed
+                ? "Show file tree (Cmd/Ctrl+Shift+B)"
+                : "Hide file tree (Cmd/Ctrl+Shift+B)"
+            }
+            aria-label={fileTreeCollapsed ? "Show file tree" : "Hide file tree"}
+            aria-pressed={!fileTreeCollapsed}
+            className="flex h-7 w-7 items-center justify-center text-muted-foreground hover:bg-muted/40 hover:text-foreground"
+          >
+            {fileTreeCollapsed ? (
+              <PanelRight className="h-3 w-3" />
+            ) : (
+              <PanelRightClose className="h-3 w-3" />
+            )}
+          </button>
         </div>
       )}
       {onUnexpand && (
