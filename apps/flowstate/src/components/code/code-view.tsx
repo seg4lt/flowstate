@@ -1350,9 +1350,8 @@ export function CodeView(props: CodeViewProps) {
   }, [projectPath]);
 
   return (
-    <div
-      className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
-    >
+    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
+      {!(embedded && isFullscreen) && (
       <header
         // Only the top-level code route is the window's titlebar — when
         // embedded inside another route's split pane it must not be
@@ -1462,6 +1461,7 @@ export function CodeView(props: CodeViewProps) {
           )}
         </div>
       </header>
+      )}
 
       <div
         ref={splitContainerRef}
@@ -1552,6 +1552,14 @@ export function CodeView(props: CodeViewProps) {
                     projectFiles={files}
                     onOpenFile={handleOpenLink}
                     onImageSaved={handleImageSaved}
+                    onUnexpand={
+                      embedded &&
+                      isFullscreen &&
+                      layout.focusedPaneIndex === 0 &&
+                      onToggleFullscreen
+                        ? onToggleFullscreen
+                        : undefined
+                    }
                   />
                 }
                 second={
@@ -1584,6 +1592,14 @@ export function CodeView(props: CodeViewProps) {
                       projectFiles={files}
                       onOpenFile={handleOpenLink}
                       onImageSaved={handleImageSaved}
+                      onUnexpand={
+                        embedded &&
+                        isFullscreen &&
+                        layout.focusedPaneIndex === 1 &&
+                        onToggleFullscreen
+                          ? onToggleFullscreen
+                          : undefined
+                      }
                     />
                   ) : undefined
                 }
@@ -1802,6 +1818,8 @@ interface TabPaneViewProps {
    *  document. The host invalidates the file-tree query so the new
    *  file shows up immediately in the sidebar. */
   onImageSaved?: (relPath: string) => void;
+  /** Panel-level unexpand for embedded fullscreen mode. */
+  onUnexpand?: () => void;
 }
 
 function TabPaneView({
@@ -1829,6 +1847,7 @@ function TabPaneView({
   projectFiles,
   onOpenFile,
   onImageSaved,
+  onUnexpand,
 }: TabPaneViewProps) {
   const activePath = pane.activePath;
   const loadedFile =
@@ -1867,6 +1886,7 @@ function TabPaneView({
         onSplitVertical={onSplitVertical}
         onFocus={onFocus}
         onDropTab={onDropTab}
+        onUnexpand={onUnexpand}
       />
       {/*
         `relative` + `z-0` creates an isolated stacking context for the

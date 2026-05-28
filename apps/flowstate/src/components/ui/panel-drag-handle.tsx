@@ -16,6 +16,9 @@ import * as React from "react";
 // self-contained.
 const CHAT_MIN_WIDTH = 420;
 
+/** Tailwind `w-1` — keep terminal-thread side-panel offsets in sync. */
+export const PANEL_RESIZE_HANDLE_WIDTH_PX = 4;
+
 export interface PanelDragHandleProps {
   containerRef: React.RefObject<HTMLDivElement | null>;
   width: number;

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Columns2, Rows2, X } from "lucide-react";
+import { Columns2, Minimize2, Rows2, X } from "lucide-react";
 import type { PaneIndex, Tab } from "./use-editor-tabs";
 
 // Horizontal tab strip for one editor pane.
@@ -28,6 +28,9 @@ export interface TabBarProps {
   onSplitVertical?: () => void;
   onFocus: () => void;
   onDropTab: (fromPane: PaneIndex, path: string) => void;
+  /** Panel-level unexpand — pinned to the tab bar when the host
+   *  code view is fullscreen. */
+  onUnexpand?: () => void;
 }
 
 const TAB_DRAG_MIME = "application/x-flowstate-tab";
@@ -54,6 +57,7 @@ export function TabBar({
   onSplitVertical,
   onFocus,
   onDropTab,
+  onUnexpand,
 }: TabBarProps) {
   const activeTabRef = React.useRef<HTMLButtonElement | null>(null);
   const [dragOver, setDragOver] = React.useState(false);
@@ -233,6 +237,20 @@ export function TabBar({
               <Rows2 className="h-3 w-3" />
             </button>
           )}
+        </div>
+      )}
+      {onUnexpand && (
+        <div className="flex shrink-0 items-center border-l border-border">
+          <button
+            type="button"
+            onClick={onUnexpand}
+            title="Exit fullscreen (Shift+Esc)"
+            aria-label="Exit fullscreen"
+            className="flex h-7 items-center gap-1 px-2 text-[10px] text-muted-foreground hover:bg-muted/40 hover:text-foreground"
+          >
+            <Minimize2 className="h-3 w-3" />
+            Unexpand
+          </button>
         </div>
       )}
     </div>
