@@ -128,6 +128,88 @@ fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
 }
 
+/// A single macOS Text Replacement entry (System Settings → Keyboard → Text
+/// Replacements). Returned by `get_text_replacements`.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct TextReplacement {
+    shortcut: String,
+    phrase: String,
+}
+
+/// Return all enabled macOS Text Replacement entries by reading
+/// `NSUserDictionaryReplacementItems` from the global user-defaults domain.
+///
+/// Uses `plutil -extract … json` for reliable JSON output so we only
+/// depend on OS tooling already present on every macOS machine.
+/// Returns an empty list (not an error) when the key is absent or on
+/// non-macOS platforms.
+#[tauri::command]
+fn get_text_replacements() -> Vec<TextReplacement> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::io::Write;
+        // Step 1: export global prefs domain as binary plist to stdout.
+        let export = std::process::Command::new("defaults")
+            .args(["export", "-g", "-"])
+            .output();
+        let plist_bytes = match export {
+            Ok(o) if o.status.success() => o.stdout,
+            _ => return vec![],
+        };
+
+        // Step 2: extract the replacement-items array as JSON via plutil.
+        let mut child = match std::process::Command::new("plutil")
+            .args([
+                "-extract",
+                "NSUserDictionaryReplacementItems",
+                "json",
+                "-o",
+                "-",
+                "-", // read plist from stdin
+            ])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+        {
+            Ok(c) => c,
+            Err(_) => return vec![],
+        };
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(&plist_bytes);
+        }
+        let out = match child.wait_with_output() {
+            Ok(o) if o.status.success() => o.stdout,
+            _ => return vec![],
+        };
+
+        // Step 3: parse [{replace:"...", with:"...", on:1}, …].
+        let json: serde_json::Value = match serde_json::from_slice(&out) {
+            Ok(v) => v,
+            Err(_) => return vec![],
+        };
+        json.as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|item| {
+                        let on = item.get("on").and_then(|v| v.as_i64()).unwrap_or(1);
+                        if on == 0 {
+                            return None;
+                        }
+                        let shortcut = item.get("replace")?.as_str()?.to_string();
+                        let phrase = item.get("with")?.as_str()?.to_string();
+                        Some(TextReplacement { shortcut, phrase })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        vec![]
+    }
+}
+
 /// Payload returned by `read_file_as_base64` — enough for the chat
 /// composer to turn a dropped file into an `AttachedImage`-shaped
 /// attachment without re-guessing the media type on the TS side.
@@ -4392,6 +4474,7 @@ pub fn run() {
                         refresh_binary_search_paths,
                         list_binary_search_paths,
                         quit_app,
+                        get_text_replacements,
                         $($extra,)*
                     ]
                 };

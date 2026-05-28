@@ -5,7 +5,7 @@ import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { useTheme } from "@/hooks/use-theme";
 import { useFlowstateTerminalAdapter } from "@/lib/terminal/terminalAdapter";
-import { bindTerminalPaste, bindTerminalMetaKeys } from "@/lib/terminal/terminalClipboard";
+import { bindTerminalPaste, bindTerminalMetaKeys, bindTerminalTextReplacement } from "@/lib/terminal/terminalClipboard";
 import { shouldAutoFocusTerminal } from "@/lib/terminal-focus";
 import { toast } from "@/hooks/use-toast";
 import {
@@ -407,10 +407,16 @@ export function useXtermTerminal({
       writeData: (data) => adapterRef.current?.handleData(data),
     });
 
+    const unbindTextReplacement = bindTerminalTextReplacement({
+      getContainer: () => containerRef.current,
+      writeData: (data) => adapterRef.current?.handleData(data),
+    });
+
     return () => {
       disposed = true;
       unbindPaste();
       unbindMetaKeys();
+      unbindTextReplacement();
       for (const disposable of disposables) {
         disposable.dispose();
       }

@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { isTerminalFocused } from "@/lib/terminal-focus";
 
@@ -136,6 +137,112 @@ export function bindTerminalMetaKeys(binding: TerminalMetaKeyBinding): () => voi
       e.preventDefault();
       e.stopPropagation();
       binding.writeData("\x1b[127;9u");
+    }
+  };
+
+  window.addEventListener("keydown", onKeyDown, true);
+  return () => window.removeEventListener("keydown", onKeyDown, true);
+}
+
+export interface TerminalTextReplacementBinding {
+  /** Container element for this terminal instance. Used to scope the listener. */
+  getContainer: () => HTMLElement | null;
+  /** Called with the PTY byte sequence to write. */
+  writeData: (data: string) => void;
+}
+
+// Module-level cache so we only invoke the Tauri command once across all terminals.
+let replacementsCache: Map<string, string> | null = null;
+let replacementsLoading: Promise<Map<string, string>> | null = null;
+
+async function loadReplacements(): Promise<Map<string, string>> {
+  if (replacementsCache) return replacementsCache;
+  if (replacementsLoading) return replacementsLoading;
+
+  replacementsLoading = invoke<Array<{ shortcut: string; phrase: string }>>(
+    "get_text_replacements",
+  )
+    .then((items) => {
+      const map = new Map<string, string>();
+      for (const { shortcut, phrase } of items) {
+        if (shortcut) map.set(shortcut, phrase);
+      }
+      replacementsCache = map;
+      return map;
+    })
+    .catch(() => {
+      replacementsCache = new Map();
+      return replacementsCache;
+    });
+
+  return replacementsLoading;
+}
+
+// Trigger characters that end a word and potentially fire a text replacement.
+// Space is the primary trigger; we also handle Enter (user submits mid-word).
+const WORD_BOUNDARY_KEYS = new Set([" ", "Enter"]);
+
+/**
+ * Support macOS Text Replacements (System Settings → Keyboard → Text
+ * Replacements) inside the xterm.js terminal.
+ *
+ * The `beforeinput insertReplacementText` DOM event never fires in WKWebView
+ * for xterm.js terminals because xterm constantly resets its hidden textarea,
+ * preventing macOS from tracking typed characters.
+ *
+ * Instead we:
+ * 1. Load the user's text-replacement list from macOS via a Tauri command.
+ * 2. Maintain a rolling word buffer (reset on whitespace / navigation / mods).
+ * 3. On space or Enter, check whether the buffer matches any shortcut.
+ *    If it does, suppress the keydown event and write backspaces + replacement
+ *    + the trigger character to the PTY ourselves.
+ */
+export function bindTerminalTextReplacement(
+  binding: TerminalTextReplacementBinding,
+): () => void {
+  // Start loading immediately so replacements are ready before first keystroke.
+  void loadReplacements();
+
+  let wordBuffer = "";
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    const container = binding.getContainer();
+    if (!container?.contains(document.activeElement)) return;
+
+    // Reset on modifier combos — these don't produce printable text.
+    if (e.metaKey || e.ctrlKey) {
+      wordBuffer = "";
+      return;
+    }
+
+    if (WORD_BOUNDARY_KEYS.has(e.key) && wordBuffer.length > 0 && replacementsCache) {
+      const phrase = replacementsCache.get(wordBuffer);
+      if (phrase !== undefined) {
+        e.preventDefault();
+        e.stopPropagation();
+        const backspaces = "\x7f".repeat(wordBuffer.length);
+        // Append the trigger character after the replacement, matching macOS behaviour.
+        const trigger = e.key === "Enter" ? "\r" : " ";
+        binding.writeData(backspaces + phrase + trigger);
+        wordBuffer = "";
+        return;
+      }
+    }
+
+    // Maintain the buffer.
+    if (e.key === "Backspace") {
+      wordBuffer = wordBuffer.slice(0, -1);
+    } else if (
+      e.key === "Delete" ||
+      e.key === "Escape" ||
+      e.key === "Tab" ||
+      e.key.startsWith("Arrow")
+    ) {
+      wordBuffer = "";
+    } else if (WORD_BOUNDARY_KEYS.has(e.key)) {
+      wordBuffer = ""; // no replacement matched
+    } else if (e.key.length === 1) {
+      wordBuffer += e.key;
     }
   };
 
