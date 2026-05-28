@@ -56,6 +56,10 @@ export interface TerminalPasteBinding {
     bracketed: boolean,
     options?: { forwardCtrlVOnImageOnly?: boolean },
   ) => Promise<void>;
+  /** When provided, paste only fires when the active element is inside this
+   *  container. This prevents a Cmd+V from broadcasting to every open terminal
+   *  when multiple instances each register their own window listener. */
+  getContainer?: () => HTMLElement | null;
 }
 
 /**
@@ -71,7 +75,13 @@ export function bindTerminalPaste(binding: TerminalPasteBinding): () => void {
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (!isTerminalFocused()) {
+    // Scope paste to this specific terminal container when one is provided.
+    // Without this check every open terminal fires when any terminal is focused
+    // because isTerminalFocused() only tests for the class, not the instance.
+    const container = binding.getContainer?.();
+    if (container) {
+      if (!container.contains(document.activeElement)) return;
+    } else if (!isTerminalFocused()) {
       return;
     }
     if (!isPasteShortcut(e) && !isExplicitTerminalPasteShortcut(e)) {
@@ -81,6 +91,52 @@ export function bindTerminalPaste(binding: TerminalPasteBinding): () => void {
     e.preventDefault();
     e.stopPropagation();
     runPaste(isPlainCtrlVPasteShortcut(e));
+  };
+
+  window.addEventListener("keydown", onKeyDown, true);
+  return () => window.removeEventListener("keydown", onKeyDown, true);
+}
+
+export interface TerminalMetaKeyBinding {
+  /** Returns the container element for this terminal instance. Only fires
+   *  when the active element is inside this container. */
+  getContainer: () => HTMLElement | null;
+  /** Called with the PTY byte sequence to write for the matched key combo. */
+  writeData: (data: string) => void;
+}
+
+/**
+ * Forward Shift+Enter and Cmd+Backspace to the PTY via a window capture-phase
+ * listener (the same reliable approach used by bindTerminalPaste).
+ *
+ * - Shift+Enter → `\x1b\r`  (ESC + CR — what Zed sends; widely understood by
+ *   AI CLI tools like claude, copilot, codex as "new line without submitting")
+ * - Cmd+Backspace → `\x1b[127;9u` (kitty: Meta+Backspace, modifier=9)
+ *
+ * xterm.js maps Shift+Enter to plain `\r` (same as Enter) so the distinction is
+ * lost. Using a capture-phase window listener intercepts the key before xterm
+ * processes it.
+ */
+export function bindTerminalMetaKeys(binding: TerminalMetaKeyBinding): () => void {
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.type !== "keydown") return;
+    const container = binding.getContainer();
+    if (!container?.contains(document.activeElement)) return;
+
+    // Shift+Enter — new line without submit in AI CLI tools.
+    if (e.key === "Enter" && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      binding.writeData("\x1b\r");
+      return;
+    }
+
+    // Cmd+Backspace — delete to beginning of line / word in AI CLI tools.
+    if (e.key === "Backspace" && e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      binding.writeData("\x1b[127;9u");
+    }
   };
 
   window.addEventListener("keydown", onKeyDown, true);
