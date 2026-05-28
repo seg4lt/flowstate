@@ -107,16 +107,19 @@ export interface TerminalMetaKeyBinding {
 }
 
 /**
- * Forward Shift+Enter and Cmd+Backspace to the PTY via a window capture-phase
- * listener (the same reliable approach used by bindTerminalPaste).
+ * Forward Shift+Enter, Cmd+Backspace, Opt+Arrow, and Cmd+Arrow to the PTY via
+ * a window capture-phase listener (the same reliable approach used by
+ * bindTerminalPaste).
  *
- * - Shift+Enter → `\x1b\r`  (ESC + CR — what Zed sends; widely understood by
- *   AI CLI tools like claude, copilot, codex as "new line without submitting")
- * - Cmd+Backspace → `\x1b[127;9u` (kitty: Meta+Backspace, modifier=9)
+ * - Shift+Enter  → `\x1b\r`  (ESC + CR — new line without submit in AI CLI tools)
+ * - Cmd+Backspace → `\x15`   (Ctrl+U — kill to beginning of line in readline)
+ * - Opt+Left     → `\x1bb`   (Alt+b — backward word in readline)
+ * - Opt+Right    → `\x1bf`   (Alt+f — forward word in readline)
+ * - Cmd+Left     → `\x01`    (Ctrl+A — beginning of line in readline)
+ * - Cmd+Right    → `\x05`    (Ctrl+E — end of line in readline)
  *
- * xterm.js maps Shift+Enter to plain `\r` (same as Enter) so the distinction is
- * lost. Using a capture-phase window listener intercepts the key before xterm
- * processes it.
+ * WKWebView (Tauri) intercepts these key combos before xterm.js can handle
+ * them. Using a capture-phase window listener grabs them first.
  */
 export function bindTerminalMetaKeys(binding: TerminalMetaKeyBinding): () => void {
   const onKeyDown = (e: KeyboardEvent) => {
@@ -132,11 +135,44 @@ export function bindTerminalMetaKeys(binding: TerminalMetaKeyBinding): () => voi
       return;
     }
 
-    // Cmd+Backspace — delete to beginning of line / word in AI CLI tools.
+    // Cmd+Backspace — kill to beginning of line (readline Ctrl+U).
     if (e.key === "Backspace" && e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
       e.preventDefault();
       e.stopPropagation();
-      binding.writeData("\x1b[127;9u");
+      binding.writeData("\x15");
+      return;
+    }
+
+    // Opt+Left — backward word (readline Alt+b).
+    if (e.key === "ArrowLeft" && e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      binding.writeData("\x1bb");
+      return;
+    }
+
+    // Opt+Right — forward word (readline Alt+f).
+    if (e.key === "ArrowRight" && e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      binding.writeData("\x1bf");
+      return;
+    }
+
+    // Cmd+Left — beginning of line (readline Ctrl+A).
+    if (e.key === "ArrowLeft" && e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      binding.writeData("\x01");
+      return;
+    }
+
+    // Cmd+Right — end of line (readline Ctrl+E).
+    if (e.key === "ArrowRight" && e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      binding.writeData("\x05");
+      return;
     }
   };
 
