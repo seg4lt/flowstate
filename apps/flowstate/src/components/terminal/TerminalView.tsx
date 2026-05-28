@@ -20,7 +20,10 @@ import { useTerminal, NO_PROJECT_KEY } from "@/stores/terminal-store";
 import { useApp } from "@/stores/app-store";
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
-import { PanelDragHandle } from "@/components/ui/panel-drag-handle";
+import {
+  PanelDragHandle,
+  PANEL_RESIZE_HANDLE_WIDTH_PX,
+} from "@/components/ui/panel-drag-handle";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -351,8 +354,10 @@ export function TerminalView({ terminalId }: TerminalViewProps) {
 
   const sidePanelRight = React.useMemo(() => {
     if (diffFullscreen || codeViewFullscreen) return 0;
-    if (diffOpen) return diffSideWidth;
-    if (codeViewOpen) return codeViewWidth;
+    // Include the drag handle — the PTY overlay (z-10) otherwise
+    // covers the w-1 separator and blocks resize drags.
+    if (diffOpen) return diffSideWidth + PANEL_RESIZE_HANDLE_WIDTH_PX;
+    if (codeViewOpen) return codeViewWidth + PANEL_RESIZE_HANDLE_WIDTH_PX;
     return 0;
   }, [
     diffOpen,
@@ -670,28 +675,35 @@ export function TerminalView({ terminalId }: TerminalViewProps) {
           aria-hidden
         />
 
-        <DiffPanelHost
-          ref={diffPanelRef}
-          sessionId={commentSessionId}
-          projectPath={projectPath}
-          containerRef={splitContainerRef}
-          open={diffOpen}
-          onOpenChange={setDiffOpenPersisted}
-          fullscreen={diffFullscreen}
-          onFullscreenChange={setDiffFullscreen}
-          onWidthChange={setDiffSideWidth}
-          onDiffsChange={setHeaderDiffs}
-          minRemainingWidth={TERMINAL_PANEL_MIN_REMAINING_WIDTH}
-          footer={
-            <TerminalReviewCommentsBar
-              sessionId={commentSessionId}
-              showWhenEmpty
-            />
-          }
-        />
+        <div
+          className={cn(
+            "relative flex min-h-0 shrink-0",
+            diffOpen && "z-20",
+          )}
+        >
+          <DiffPanelHost
+            ref={diffPanelRef}
+            sessionId={commentSessionId}
+            projectPath={projectPath}
+            containerRef={splitContainerRef}
+            open={diffOpen}
+            onOpenChange={setDiffOpenPersisted}
+            fullscreen={diffFullscreen}
+            onFullscreenChange={setDiffFullscreen}
+            onWidthChange={setDiffSideWidth}
+            onDiffsChange={setHeaderDiffs}
+            minRemainingWidth={TERMINAL_PANEL_MIN_REMAINING_WIDTH}
+            footer={
+              <TerminalReviewCommentsBar
+                sessionId={commentSessionId}
+                showWhenEmpty
+              />
+            }
+          />
+        </div>
 
         {codeViewOpen && (
-          <>
+          <div className="relative z-20 flex min-h-0 shrink-0">
             {!codeViewFullscreen && (
               <PanelDragHandle
                 containerRef={splitContainerRef}
@@ -730,7 +742,7 @@ export function TerminalView({ terminalId }: TerminalViewProps) {
                 showWhenEmpty
               />
             </aside>
-          </>
+          </div>
         )}
       </div>
 
