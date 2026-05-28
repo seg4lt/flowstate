@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/dialog";
 import { useApp } from "@/stores/app-store";
 import { cn } from "@/lib/utils";
+import { PANEL_RESIZE_HANDLE_WIDTH_PX } from "@/components/ui/panel-drag-handle";
 import { isMacOS } from "@/lib/popout";
 import {
   defaultContentSearchOptions,
@@ -300,6 +301,27 @@ export function CodeView(props: CodeViewProps) {
       return next;
     });
   }, []);
+
+  // Reflow editors when the tree column width changes — CM6 / other
+  // viewers sometimes keep their previous measure if the flex sibling
+  // shrinks without an explicit resize signal.
+  React.useLayoutEffect(() => {
+    window.dispatchEvent(new Event("resize"));
+  }, [treeCollapsed, treeWidth, isFullscreen]);
+
+  React.useLayoutEffect(() => {
+    const el = splitContainerRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => {
+      window.dispatchEvent(new Event("resize"));
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const treeRightInset = treeCollapsed
+    ? TREE_COLLAPSED_WIDTH
+    : treeWidth + PANEL_RESIZE_HANDLE_WIDTH_PX;
 
   // ─── file list / picker state ────────────────────────────────
   // Backed by fff-search's per-worktree mmap-mounted index. The query
@@ -1465,10 +1487,17 @@ export function CodeView(props: CodeViewProps) {
 
       <div
         ref={splitContainerRef}
-        className="flex min-h-0 min-w-0 flex-1 overflow-hidden"
+        className="relative min-h-0 min-w-0 w-full flex-1 overflow-hidden"
       >
-        {/* ── LEFT: search + viewer column ──────────────────── */}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        {/* Editor column — absolute inset with a right offset equal to
+            the docked tree column width. Absolute layout sidesteps
+            flex/grid min-content sizing: collapsing the tree shrinks
+            the offset immediately so the editor always reclaims the
+            freed pixels (expanded embedded mode included). */}
+        <div
+          className="absolute inset-y-0 left-0 flex min-h-0 min-w-0 flex-col overflow-hidden"
+          style={{ right: treeRightInset }}
+        >
           {/* Search palette — ported from zen-tools. A modal popup
               with a Files / Content mode toggle, query input,
               ranked result list on the left, and a lazy-loaded
@@ -1560,6 +1589,8 @@ export function CodeView(props: CodeViewProps) {
                         ? onToggleFullscreen
                         : undefined
                     }
+                    fileTreeCollapsed={treeCollapsed}
+                    onToggleFileTree={embedded ? toggleTreeCollapsed : undefined}
                   />
                 }
                 second={
@@ -1600,6 +1631,8 @@ export function CodeView(props: CodeViewProps) {
                           ? onToggleFullscreen
                           : undefined
                       }
+                      fileTreeCollapsed={treeCollapsed}
+                      onToggleFileTree={embedded ? toggleTreeCollapsed : undefined}
                     />
                   ) : undefined
                 }
@@ -1609,12 +1642,32 @@ export function CodeView(props: CodeViewProps) {
         </div>
 
         {/* ── RIGHT: file tree column (collapsed or expanded) ── */}
-        {treeCollapsed ? (
-          <aside
-            className="flex min-h-0 shrink-0 flex-col items-center overflow-hidden border-l border-border bg-background py-1.5"
-            style={{ width: TREE_COLLAPSED_WIDTH }}
-            aria-label="File tree (collapsed)"
+        {!treeCollapsed && (
+          <div
+            className="absolute inset-y-0 z-10"
+            style={{
+              right: treeWidth,
+              width: PANEL_RESIZE_HANDLE_WIDTH_PX,
+            }}
           >
+            <TreeDragHandle
+              containerRef={splitContainerRef}
+              width={treeWidth}
+              onResize={setTreeWidth}
+            />
+          </div>
+        )}
+        <aside
+          className={cn(
+            "absolute inset-y-0 right-0 flex min-h-0 min-w-0 flex-col overflow-hidden border-l border-border bg-background",
+            treeCollapsed && "items-center py-1.5",
+          )}
+          style={{
+            width: treeCollapsed ? TREE_COLLAPSED_WIDTH : treeWidth,
+          }}
+          aria-label={treeCollapsed ? "File tree (collapsed)" : undefined}
+        >
+          {treeCollapsed ? (
             <Button
               variant="ghost"
               size="icon-xs"
@@ -1624,22 +1677,8 @@ export function CodeView(props: CodeViewProps) {
             >
               <PanelRight className="h-3 w-3" />
             </Button>
-          </aside>
-        ) : (
-          <>
-            {/* Drag handle is on the LEFT edge of the tree (between
-                viewer and tree) so the user can grab the seam to
-                resize, mirroring the chat-view diff/context panel
-                handle position. */}
-            <TreeDragHandle
-              containerRef={splitContainerRef}
-              width={treeWidth}
-              onResize={setTreeWidth}
-            />
-            <aside
-              className="flex min-h-0 shrink-0 flex-col overflow-hidden border-l border-border bg-background"
-              style={{ width: treeWidth }}
-            >
+          ) : (
+            <>
               <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2 text-[10px] uppercase tracking-wide text-muted-foreground">
                 <Button
                   variant="ghost"
@@ -1711,9 +1750,9 @@ export function CodeView(props: CodeViewProps) {
                   />
                 )}
               </div>
-            </aside>
-          </>
-        )}
+            </>
+          )}
+        </aside>
       </div>
       <Dialog
         open={confirmClose !== null}
@@ -1820,6 +1859,8 @@ interface TabPaneViewProps {
   onImageSaved?: (relPath: string) => void;
   /** Panel-level unexpand for embedded fullscreen mode. */
   onUnexpand?: () => void;
+  fileTreeCollapsed?: boolean;
+  onToggleFileTree?: () => void;
 }
 
 function TabPaneView({
@@ -1848,6 +1889,8 @@ function TabPaneView({
   onOpenFile,
   onImageSaved,
   onUnexpand,
+  fileTreeCollapsed,
+  onToggleFileTree,
 }: TabPaneViewProps) {
   const activePath = pane.activePath;
   const loadedFile =
@@ -1887,6 +1930,8 @@ function TabPaneView({
         onFocus={onFocus}
         onDropTab={onDropTab}
         onUnexpand={onUnexpand}
+        fileTreeCollapsed={fileTreeCollapsed}
+        onToggleFileTree={onToggleFileTree}
       />
       {/*
         `relative` + `z-0` creates an isolated stacking context for the
@@ -2175,7 +2220,10 @@ function TreeDragHandle({
       // [MIN, MAX] window the keyboard collapse honors.
       const next = Math.max(
         TREE_MIN_WIDTH,
-        Math.min(TREE_MAX_WIDTH, Math.round(rect.right - e.clientX)),
+        Math.min(
+          TREE_MAX_WIDTH,
+          Math.round(rect.right - e.clientX - PANEL_RESIZE_HANDLE_WIDTH_PX),
+        ),
       );
       latestWidthRef.current = next;
       onResize(next);
@@ -2207,13 +2255,19 @@ function TreeDragHandle({
       role="separator"
       aria-label="Resize file tree"
       aria-orientation="vertical"
-      className="w-1 shrink-0 cursor-col-resize bg-border/50 hover:bg-border"
+      className="group relative z-10 h-full w-full shrink-0 cursor-col-resize"
       onMouseDown={(e) => {
         e.preventDefault();
         draggingRef.current = true;
         document.body.style.cursor = "col-resize";
         document.body.style.userSelect = "none";
       }}
-    />
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 left-0 w-px bg-border/50 group-hover:bg-border"
+      />
+      <div aria-hidden="true" className="absolute -left-1 -right-1 inset-y-0" />
+    </div>
   );
 }
