@@ -15,8 +15,6 @@ import {
 } from "@/lib/terminal/terminal-osc";
 import { chunkHasActivityOsc } from "@/lib/terminal/terminal-activity";
 import {
-  measureTerminalDimensions,
-  measureTerminalGrid,
   ResizeDebouncer,
   type ResizeRequest,
 } from "@/lib/terminal/resizeSync";
@@ -40,8 +38,6 @@ export interface TerminalRendererHandle {
   element: HTMLElement;
   cols: number;
   rows: number;
-  /** xterm's FitAddon already owns geometry; WTerm still needs DOM probing. */
-  measureResize?: boolean;
 }
 
 export interface FlowstateTerminalAdapterOptions {
@@ -49,8 +45,6 @@ export interface FlowstateTerminalAdapterOptions {
   /** When set, attach the UI stream to this backend terminal instead of spawning a new PTY. */
   attachTerminalId?: string;
   write: TerminalWrite;
-  /** Parent pane — used to measure cols/rows (full width), not the wterm grid width. */
-  getMeasureContainer?: () => HTMLElement | null;
   onExit: () => void;
   onPtyIdChange?: (ptyId: PtyId | null) => void;
   onUnread?: () => void;
@@ -65,7 +59,6 @@ export class FlowstateTerminalAdapter {
   private readonly cwd: string;
   private readonly attachTerminalId?: string;
   private readonly write: TerminalWrite;
-  private readonly getMeasureContainer?: () => HTMLElement | null;
   private readonly onExit: () => void;
   private readonly onPtyIdChange?: (ptyId: PtyId | null) => void;
   private readonly onUnread?: () => void;
@@ -85,7 +78,6 @@ export class FlowstateTerminalAdapter {
     this.cwd = options.cwd;
     this.attachTerminalId = options.attachTerminalId;
     this.write = options.write;
-    this.getMeasureContainer = options.getMeasureContainer;
     this.onExit = options.onExit;
     this.onPtyIdChange = options.onPtyIdChange;
     this.onUnread = options.onUnread;
@@ -109,34 +101,12 @@ export class FlowstateTerminalAdapter {
     const readyGeneration = this.lifecycleGeneration;
 
     try {
-      const container = this.getMeasureContainer?.() ?? null;
       const rect = terminal.element.getBoundingClientRect();
-      const measured =
-        terminal.measureResize !== false && container != null
-          ? (measureTerminalGrid(container, terminal.element, {
-              cols: terminal.cols,
-              rows: terminal.rows,
-            }) ??
-            measureTerminalDimensions(terminal.element, {
-              cols: terminal.cols,
-              rows: terminal.rows,
-            }))
-          : terminal.measureResize !== false
-            ? measureTerminalDimensions(terminal.element, {
-                cols: terminal.cols,
-                rows: terminal.rows,
-              })
-            : {
-                cols: terminal.cols,
-                rows: terminal.rows,
-                pixelWidth: Math.floor(rect.width),
-                pixelHeight: Math.floor(rect.height),
-              };
       const createSize: ResizeRequest = {
-        cols: measured.cols,
-        rows: measured.rows,
-        pixelWidth: measured.pixelWidth,
-        pixelHeight: measured.pixelHeight,
+        cols: terminal.cols,
+        rows: terminal.rows,
+        pixelWidth: Math.floor(rect.width),
+        pixelHeight: Math.floor(rect.height),
       };
 
       const ptyId = await openPty({
@@ -280,39 +250,13 @@ export class FlowstateTerminalAdapter {
 
   handleResize(cols: number, rows: number): void {
     const element = this.terminal?.element;
-    const container = this.getMeasureContainer?.() ?? null;
     const rect = element?.getBoundingClientRect();
-
-    // WTerm: the React hook already ran measureTerminalGrid + viewport fitting.
-    // Re-measuring here over-estimates rows and clips the last line on the PTY.
-    const request: ResizeRequest =
-      this.terminal?.measureResize === false
-        ? {
-            cols,
-            rows,
-            pixelWidth: rect ? Math.floor(rect.width) : 0,
-            pixelHeight: element?.clientHeight ?? (rect ? Math.floor(rect.height) : 0),
-          }
-        : (() => {
-            const measured =
-              element && container
-                ? (measureTerminalGrid(container, element, { cols, rows }) ??
-                  measureTerminalDimensions(element, { cols, rows }))
-                : element
-                  ? measureTerminalDimensions(element, { cols, rows })
-                  : {
-                      cols,
-                      rows,
-                      pixelWidth: rect ? Math.floor(rect.width) : 0,
-                      pixelHeight: rect ? Math.floor(rect.height) : 0,
-                    };
-            return {
-              cols: measured.cols,
-              rows: measured.rows,
-              pixelWidth: measured.pixelWidth,
-              pixelHeight: measured.pixelHeight,
-            };
-          })();
+    const request: ResizeRequest = {
+      cols,
+      rows,
+      pixelWidth: rect ? Math.floor(rect.width) : 0,
+      pixelHeight: element?.clientHeight ?? (rect ? Math.floor(rect.height) : 0),
+    };
 
     if (this.ptyId == null) {
       this.pendingResize = request;
@@ -387,7 +331,6 @@ export function useFlowstateTerminalAdapter(
   options: {
     cwd: string;
     attachTerminalId?: string;
-    getMeasureContainer?: () => HTMLElement | null;
     onExit: () => void;
     onPtyIdChange?: (ptyId: PtyId | null) => void;
     onUnread?: () => void;
@@ -407,7 +350,6 @@ export function useFlowstateTerminalAdapter(
     const adapter = new FlowstateTerminalAdapter({
       cwd: optionsRef.current.cwd,
       attachTerminalId: optionsRef.current.attachTerminalId,
-      getMeasureContainer: () => optionsRef.current.getMeasureContainer?.() ?? null,
       write: (data) => {
         if (writesEnabled) {
           write(data);

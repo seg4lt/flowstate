@@ -1,6 +1,5 @@
-/** Terminal render backend. Defaults to WASM (Ghostty VT in the webview). */
+/** Terminal render backend. Defaults to WASM for the Tauri PTY bridge. */
 export type TerminalBackend = "wasm" | "native";
-export type TerminalRenderer = "xterm" | "wterm";
 
 export function getTerminalBackend(): TerminalBackend {
   const env = import.meta.env.VITE_TERMINAL_BACKEND;
@@ -10,19 +9,4 @@ export function getTerminalBackend(): TerminalBackend {
 
 export function useWasmTerminal(): boolean {
   return getTerminalBackend() === "wasm";
-}
-
-export function getTerminalRenderer(): TerminalRenderer {
-  const explicit = import.meta.env.VITE_TERMINAL_RENDERER;
-  if (explicit === "wterm" || explicit === "xterm") {
-    return explicit;
-  }
-  // WASM uses the Ghostty VT (@wterm/dom), which supports alternate-screen
-  // TUIs and the Kitty keyboard protocol. xterm.js does not — interactive
-  // `copilot` / `claude` enable enhanced keyboard mode and input breaks there
-  // even though `copilot --help` (non-interactive) still works.
-  if (getTerminalBackend() === "wasm") {
-    return "wterm";
-  }
-  return "xterm";
 }

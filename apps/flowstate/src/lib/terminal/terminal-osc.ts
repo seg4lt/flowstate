@@ -2,8 +2,8 @@
  *
  * Intercepts agent-specific sequences (ConEmu 9;4 progress, iTerm2 OSC 9
  * notify, Ghostty 777, Kitty 99, tmux DCS-wrapped OSC 9, BEL) before they
- * reach wterm. Window title sequences (OSC 0/1/2) pass through for Ghostty to
- * render. */
+ * reach the terminal renderer. Window title sequences (OSC 0/1/2) pass through
+ * for Ghostty to render. */
 
 export type ProgressState = 0 | 1 | 2 | 3 | 4;
 

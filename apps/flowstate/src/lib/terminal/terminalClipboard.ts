@@ -1,10 +1,5 @@
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
-import type { WTerm } from "@wterm/dom";
 import { isTerminalFocused } from "@/lib/terminal-focus";
-
-type WTermInput = {
-  handlePaste: (e: ClipboardEvent) => void;
-};
 
 function isPasteShortcut(event: KeyboardEvent): boolean {
   return (
@@ -90,25 +85,4 @@ export function bindTerminalPaste(binding: TerminalPasteBinding): () => void {
 
   window.addEventListener("keydown", onKeyDown, true);
   return () => window.removeEventListener("keydown", onKeyDown, true);
-}
-
-export function patchWTermClipboard(
-  wt: WTerm,
-  binding: TerminalPasteBinding,
-): () => void {
-  const input = (wt as unknown as { input: WTermInput | null }).input;
-  if (input) {
-    input.handlePaste = (e: ClipboardEvent) => {
-      e.preventDefault();
-      void binding.paste(binding.getBracketedPaste());
-    };
-  }
-
-  return bindTerminalPaste(binding);
-}
-
-export function unbindWTermClipboard(wt: WTerm, unbind?: () => void): void {
-  unbind?.();
-  (wt as unknown as { _flowstatePasteUnbind?: () => void })._flowstatePasteUnbind =
-    undefined;
 }

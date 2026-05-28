@@ -2,6 +2,7 @@ import * as React from "react";
 import { Terminal as XTerm, type IDisposable } from "@xterm/xterm";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
+import { WebglAddon } from "@xterm/addon-webgl";
 import { useTheme } from "@/hooks/use-theme";
 import { useFlowstateTerminalAdapter } from "@/lib/terminal/terminalAdapter";
 import { bindTerminalPaste } from "@/lib/terminal/terminalClipboard";
@@ -89,10 +90,6 @@ function xtermTheme(resolvedTheme: string | undefined) {
     brightCyan: "#9be8db",
     brightWhite: "#fffaf0",
   };
-}
-
-function getViewport(term: XTerm | null): HTMLElement | null {
-  return term?.element?.querySelector<HTMLElement>(".xterm-viewport") ?? null;
 }
 
 function xtermCellSize(term: XTerm): { width: number; height: number } | null {
@@ -239,6 +236,10 @@ export function useXtermTerminal({
     [],
   );
 
+  const scrollToBottomAndFollow = React.useCallback((term: XTerm) => {
+    forceXtermScrollToBottom(term);
+  }, []);
+
   const markLoadingAfterSubmittedInput = React.useCallback((data: string) => {
     if (!/[\r\n]/.test(data)) return;
     const hasPendingAttention =
@@ -247,8 +248,11 @@ export function useXtermTerminal({
     if (!hasPendingAttention) return;
     userRespondedRef.current = true;
     applyActivityStatus("loading");
-    termRef.current?.scrollToBottom();
-  }, [applyActivityStatus]);
+    const term = termRef.current;
+    if (term) {
+      scrollToBottomAndFollow(term);
+    }
+  }, [applyActivityStatus, scrollToBottomAndFollow]);
 
   const markLoadingAfterVisibleOutput = React.useCallback(() => {
     if (!userRespondedRef.current) {
@@ -271,17 +275,15 @@ export function useXtermTerminal({
   const write = React.useCallback((data: string | Uint8Array) => {
     const term = termRef.current;
     if (!term) return;
-    term.write(data, () => {
-      if (isVisibleRef.current) {
-        forceXtermScrollToBottom(term);
-      }
-    });
+    // xterm tracks scroll lock via bufferService.isUserScrolling (set when the
+    // user scrolls up). Do not force scroll-to-bottom here — that overrides
+    // the lock and causes the viewport to bounce back on every PTY chunk.
+    term.write(data);
   }, []);
   const { onReady, onData, onBinary, onResize, adapterRef } =
     useFlowstateTerminalAdapter(write, {
       cwd,
       attachTerminalId,
-      getMeasureContainer: () => containerRef.current,
       onExit: () => onExitRef.current(),
       onPtyIdChange,
       onTitle: (title) => onTitleChangeRef.current(title),
@@ -331,9 +333,6 @@ export function useXtermTerminal({
     if (container.getBoundingClientRect().width < 1) return;
     forceXtermCharMeasure(term);
     fitXtermToContainer(term, container);
-    if (isVisibleRef.current) {
-      forceXtermScrollToBottom(term);
-    }
     onResize(term.cols, term.rows);
   }, [onResize]);
 
@@ -369,16 +368,12 @@ export function useXtermTerminal({
     disposables.push(term.onData(onData));
     disposables.push(term.onBinary(onBinary));
     disposables.push(term.onResize(({ cols, rows }) => onResize(cols, rows)));
-    disposables.push(
-      term.onWriteParsed(() => {
-        if (isVisibleRef.current) {
-          forceXtermScrollToBottom(term);
-        }
-      }),
-    );
     disposables.push(term.onTitleChange((title) => onTitleChangeRef.current(title)));
 
     term.open(container);
+    const webgl = new WebglAddon();
+    term.loadAddon(webgl);
+
     fitAndResize();
     void document.fonts?.ready.then(() => {
       if (disposed) return;
@@ -390,7 +385,6 @@ export function useXtermTerminal({
       element: term.element ?? container,
       cols: term.cols,
       rows: term.rows,
-      measureResize: false,
     }).then(() => {
       if (disposed) return;
       setReady(true);
@@ -449,15 +443,10 @@ export function useXtermTerminal({
     const term = termRef.current;
     const wasVisible = wasTabVisibleRef.current;
     const becameVisible = isVisible && !wasVisible;
-    const viewport = getViewport(term);
 
-    if (viewport) {
-      if (becameVisible) {
-        fitAndResize();
-        if (term) {
-          forceXtermScrollToBottom(term);
-        }
-      }
+    if (becameVisible && term) {
+      fitAndResize();
+      scrollToBottomAndFollow(term);
     }
 
     if (ready && becameVisible) {
@@ -468,7 +457,14 @@ export function useXtermTerminal({
     }
 
     wasTabVisibleRef.current = isVisible;
-  }, [acknowledgeActivityOnView, autoFocus, fitAndResize, isVisible, ready]);
+  }, [
+    acknowledgeActivityOnView,
+    autoFocus,
+    fitAndResize,
+    isVisible,
+    ready,
+    scrollToBottomAndFollow,
+  ]);
 
   const terminal = !isTauri() ? null : (
     <div

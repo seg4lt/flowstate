@@ -1,8 +1,6 @@
 import type { TerminalNotification } from "@/stores/terminal-store";
-import { useWTermTerminal } from "@/hooks/use-wterm-terminal";
 import { useXtermTerminal } from "@/hooks/use-xterm-terminal";
-import { getTerminalRenderer, useWasmTerminal } from "@/lib/terminal-backend";
-import "@wterm/react/css";
+import { useWasmTerminal } from "@/lib/terminal-backend";
 import "@xterm/xterm/css/xterm.css";
 import "./terminal-wasm.css";
 import "./terminal-xterm.css";
@@ -32,10 +30,7 @@ export function TerminalTab({
 }: TerminalTabProps) {
   const wasm = useWasmTerminal();
   const isAgentTerminal = tabId.startsWith("term_");
-  const useTerminal = getTerminalRenderer() === "wterm"
-    ? useWTermTerminal
-    : useXtermTerminal;
-  const { terminal, ready, error } = useTerminal({
+  const { terminal, ready, error } = useXtermTerminal({
     tabId,
     cwd,
     isVisible,
