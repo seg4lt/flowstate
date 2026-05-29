@@ -1,3 +1,4 @@
+import * as React from "react";
 import type { TerminalNotification } from "@/stores/terminal-store";
 import { useXtermTerminal } from "@/hooks/use-xterm-terminal";
 import { useWasmTerminal } from "@/lib/terminal-backend";
@@ -13,6 +14,8 @@ interface TerminalTabProps {
   onExit: () => void;
   onPtyIdChange?: (ptyId: string | null) => void;
   onNotificationChange?: (notification: TerminalNotification) => void;
+  /** Optional shell command sent to the PTY once it's ready (e.g. "npm run dev"). */
+  initialCommand?: string;
 }
 
 function isTauri(): boolean {
@@ -27,10 +30,11 @@ export function TerminalTab({
   onExit,
   onPtyIdChange,
   onNotificationChange,
+  initialCommand,
 }: TerminalTabProps) {
   const wasm = useWasmTerminal();
   const isAgentTerminal = tabId.startsWith("term_");
-  const { terminal, ready, error } = useXtermTerminal({
+  const { terminal, ready, error, adapterRef } = useXtermTerminal({
     tabId,
     cwd,
     isVisible,
@@ -40,6 +44,17 @@ export function TerminalTab({
     onPtyIdChange,
     onNotificationChange,
   });
+
+  // Send the initial command once the PTY is ready. Use a ref so the
+  // effect fires at most once per tab lifetime even if `initialCommand`
+  // were to change (it shouldn't — it comes from the store snapshot).
+  const commandSentRef = React.useRef(false);
+  React.useEffect(() => {
+    if (!ready || commandSentRef.current || !initialCommand?.trim()) return;
+    commandSentRef.current = true;
+    const cmd = initialCommand.endsWith("\r") ? initialCommand : `${initialCommand}\r`;
+    adapterRef.current?.handleData(cmd);
+  }, [ready, initialCommand, adapterRef]);
 
   if (!wasm) {
     return (

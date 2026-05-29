@@ -7,6 +7,7 @@ type Dispatch = (action: {
   replacedSessionId?: string;
   sortOrder?: number | null;
   agentSessionId?: string;
+  initialCommand?: string;
 }) => void;
 
 export interface OpenTerminalThreadArgs {
@@ -20,6 +21,7 @@ export interface OpenTerminalThreadArgs {
   replacedSessionId?: string;
   sortOrder?: number | null;
   agentSessionId?: string;
+  initialCommand?: string;
   /** When false, only add the sidebar row (no route change). */
   navigateToThread?: boolean;
 }
@@ -35,6 +37,7 @@ export function openTerminalThread({
   replacedSessionId,
   sortOrder,
   agentSessionId,
+  initialCommand,
   navigateToThread = true,
 }: OpenTerminalThreadArgs): string {
   const id = requestedId ?? crypto.randomUUID();
@@ -51,6 +54,7 @@ export function openTerminalThread({
     replacedSessionId,
     sortOrder,
     agentSessionId,
+    initialCommand,
   });
   if (navigateToThread) {
     navigate(id);

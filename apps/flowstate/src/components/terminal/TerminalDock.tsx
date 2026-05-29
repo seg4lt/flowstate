@@ -309,6 +309,7 @@ export function TerminalDock() {
                   tabId={tab.id}
                   cwd={tab.cwd}
                   isVisible={dockOpen && isActive}
+                  initialCommand={tab.initialCommand}
                   onTitleChange={(title) =>
                     dispatch({
                       type: "set_tab_title",

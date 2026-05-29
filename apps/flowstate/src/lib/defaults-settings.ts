@@ -24,6 +24,9 @@ const CONFIG_KEY_CAFFEINATE = "system.caffeinate";
 const CONFIG_KEY_BINARY_SEARCH_PATHS = "binaries.search_paths";
 const CONFIG_KEY_IDLE_TIMEOUT_MINS = "provider.idle_timeout_mins";
 const CONFIG_KEY_CUSTOM_EDITOR_COMMANDS = "editor.custom_commands";
+const CONFIG_KEY_NEW_THREAD_OPENS_TERMINAL = "defaults.new_thread_opens_terminal";
+const CONFIG_KEY_TERMINAL_STARTUP_COMMANDS = "terminal.startup_commands";
+const CONFIG_KEY_DEFAULT_STARTUP_COMMAND = "terminal.default_startup_command";
 
 // --- Provider-enabled defaults ---
 
@@ -369,4 +372,87 @@ export async function readAllProviderEnabled(): Promise<
     }),
   );
   return new Map(results);
+}
+
+// --- New-thread opens terminal by default ---
+
+/** When true, clicking "new thread" opens a terminal instead of an AI session. */
+export async function readOpensTerminalByDefault(): Promise<boolean> {
+  try {
+    return (await getUserConfig(CONFIG_KEY_NEW_THREAD_OPENS_TERMINAL)) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export async function writeOpensTerminalByDefault(value: boolean): Promise<void> {
+  try {
+    await setUserConfig(CONFIG_KEY_NEW_THREAD_OPENS_TERMINAL, value ? "true" : "false");
+  } catch {
+    /* storage may be unavailable */
+  }
+}
+
+// --- Terminal startup commands ---
+
+/** A named terminal command the user can launch when opening a new terminal. */
+export interface TerminalStartupCommand {
+  id: string;
+  /** Short display name shown in the picker (e.g. "Dev server"). */
+  name: string;
+  /** Shell command sent to the PTY on start (e.g. "npm run dev\r"). */
+  command: string;
+}
+
+export async function readTerminalStartupCommands(): Promise<TerminalStartupCommand[]> {
+  try {
+    const raw = await getUserConfig(CONFIG_KEY_TERMINAL_STARTUP_COMMANDS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is TerminalStartupCommand =>
+        typeof item === "object" &&
+        item !== null &&
+        typeof (item as Record<string, unknown>).id === "string" &&
+        typeof (item as Record<string, unknown>).name === "string" &&
+        typeof (item as Record<string, unknown>).command === "string",
+    );
+  } catch {
+    return [];
+  }
+}
+
+export async function writeTerminalStartupCommands(
+  commands: TerminalStartupCommand[],
+): Promise<void> {
+  try {
+    await setUserConfig(CONFIG_KEY_TERMINAL_STARTUP_COMMANDS, JSON.stringify(commands));
+  } catch {
+    /* storage may be unavailable */
+  }
+}
+
+/** ID of the startup command used by default when opening a new terminal,
+ *  or `null` if no default is set (terminal opens without a startup command). */
+export async function readDefaultStartupCommandId(): Promise<string | null> {
+  try {
+    return (await getUserConfig(CONFIG_KEY_DEFAULT_STARTUP_COMMAND)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function writeDefaultStartupCommandId(
+  id: string | null,
+): Promise<void> {
+  try {
+    if (id === null) {
+      await setUserConfig(CONFIG_KEY_DEFAULT_STARTUP_COMMAND, "");
+    } else {
+      await setUserConfig(CONFIG_KEY_DEFAULT_STARTUP_COMMAND, id);
+    }
+  } catch {
+    /* storage may be unavailable */
+  }
 }

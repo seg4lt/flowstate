@@ -4,7 +4,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { useTheme } from "@/hooks/use-theme";
-import { useFlowstateTerminalAdapter } from "@/lib/terminal/terminalAdapter";
+import { useFlowstateTerminalAdapter, type FlowstateTerminalAdapter } from "@/lib/terminal/terminalAdapter";
 import { bindTerminalPaste, bindTerminalMetaKeys, bindTerminalTextReplacement } from "@/lib/terminal/terminalClipboard";
 import { shouldAutoFocusTerminal } from "@/lib/terminal-focus";
 import { toast } from "@/hooks/use-toast";
@@ -36,6 +36,7 @@ export interface UseXtermTerminalResult {
   terminal: React.ReactNode;
   ready: boolean;
   error: string | null;
+  adapterRef: React.MutableRefObject<FlowstateTerminalAdapter | null>;
 }
 
 function backendTerminalId(tabId?: string): string | undefined {
@@ -486,5 +487,5 @@ export function useXtermTerminal({
     />
   );
 
-  return { terminal, ready, error };
+  return { terminal, ready, error, adapterRef };
 }

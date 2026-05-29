@@ -83,6 +83,13 @@ import {
   parseCustomEditorCommands,
   readCustomEditorCommandsRaw,
   writeCustomEditorCommandsRaw,
+  readOpensTerminalByDefault,
+  writeOpensTerminalByDefault,
+  readTerminalStartupCommands,
+  writeTerminalStartupCommands,
+  readDefaultStartupCommandId,
+  writeDefaultStartupCommandId,
+  type TerminalStartupCommand,
 } from "@/lib/defaults-settings";
 import { CUSTOM_EDITOR_COMMANDS_CHANGED_EVENT } from "@/lib/editor-commands";
 import { PLAN_MODE_MUTATING_TOOLS_LABEL } from "@/lib/tool-policy";
@@ -314,45 +321,53 @@ function CustomEditorCommandsRow() {
 
 function DefaultProviderRow() {
   const { isProviderEnabled } = useProviderEnabled();
-  const [value, setValue] = React.useState<ProviderKind>(DEFAULT_PROVIDER);
+  const [value, setValue] = React.useState<ProviderKind | "terminal">(DEFAULT_PROVIDER);
 
   React.useEffect(() => {
     let cancelled = false;
-    readDefaultProvider().then((saved) => {
-      if (!cancelled && saved) setValue(saved);
-    });
+    Promise.all([readDefaultProvider(), readOpensTerminalByDefault()]).then(
+      ([savedProvider, opensTerminal]) => {
+        if (cancelled) return;
+        if (opensTerminal) setValue("terminal");
+        else if (savedProvider) setValue(savedProvider);
+      },
+    );
     return () => {
       cancelled = true;
     };
   }, []);
 
-  // Show only enabled providers (ready or not — the user may enable a
-  // provider that hasn't finished its health check yet).
   const enabledProviders = React.useMemo(
     () => PROVIDER_ORDER.filter((kind) => isProviderEnabled(kind)),
     [isProviderEnabled],
   );
 
-  function handleChange(next: ProviderKind) {
+  function handleChange(next: ProviderKind | "terminal") {
     setValue(next);
-    void writeDefaultProvider(next);
+    if (next === "terminal") {
+      void writeOpensTerminalByDefault(true);
+    } else {
+      void writeOpensTerminalByDefault(false);
+      void writeDefaultProvider(next);
+    }
   }
 
   return (
     <div className="flex items-center gap-3 border-b border-border px-4 py-3 last:border-b-0">
       <div className="min-w-0 flex-1">
-        <div className="text-sm font-medium">Default provider</div>
+        <div className="text-sm font-medium">Default new thread</div>
         <div className="mt-0.5 text-xs text-muted-foreground">
-          Provider used when opening new threads — for example when creating
-          a worktree or starting a session without explicitly picking one.
+          What opens when you press the new thread button — choose a provider
+          or set it to open a terminal instead.
         </div>
       </div>
       <select
         value={value}
-        onChange={(e) => handleChange(e.target.value as ProviderKind)}
+        onChange={(e) => handleChange(e.target.value as ProviderKind | "terminal")}
         className="h-8 rounded-md border border-input bg-background px-2 text-sm"
-        aria-label="Default provider"
+        aria-label="Default new thread"
       >
+        <option value="terminal">Terminal</option>
         {enabledProviders.map((kind) => (
           <option key={kind} value={kind}>
             {PROVIDER_LABELS[kind]}
@@ -2005,6 +2020,140 @@ function ClearCacheButton({ path }: { path: string | null }) {
   );
 }
 
+function TerminalStartupCommandsSection() {
+  const [commands, setCommands] = React.useState<TerminalStartupCommand[]>([]);
+  const [defaultId, setDefaultId] = React.useState<string | null>(null);
+  const [newName, setNewName] = React.useState("");
+  const [newCommand, setNewCommand] = React.useState("");
+
+  React.useEffect(() => {
+    let cancelled = false;
+    Promise.all([readTerminalStartupCommands(), readDefaultStartupCommandId()]).then(
+      ([cmds, defId]) => {
+        if (!cancelled) {
+          setCommands(cmds);
+          setDefaultId(defId);
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function handleAdd() {
+    const name = newName.trim();
+    const command = newCommand.trim();
+    if (!name || !command) return;
+    const entry: TerminalStartupCommand = {
+      id: crypto.randomUUID(),
+      name,
+      command,
+    };
+    const updated = [...commands, entry];
+    setCommands(updated);
+    await writeTerminalStartupCommands(updated);
+    setNewName("");
+    setNewCommand("");
+  }
+
+  async function handleDelete(id: string) {
+    const updated = commands.filter((c) => c.id !== id);
+    setCommands(updated);
+    await writeTerminalStartupCommands(updated);
+    if (defaultId === id) {
+      setDefaultId(null);
+      await writeDefaultStartupCommandId(null);
+    }
+  }
+
+  async function handleSetDefault(id: string) {
+    const next = defaultId === id ? null : id;
+    setDefaultId(next);
+    await writeDefaultStartupCommandId(next);
+  }
+
+  return (
+    <div className="flex flex-col">
+      {commands.length === 0 ? (
+        <div className="border-b border-border px-4 py-3 text-xs text-muted-foreground">
+          No startup commands yet. Add one below.
+        </div>
+      ) : (
+        commands.map((cmd) => (
+          <div
+            key={cmd.id}
+            className="flex items-center gap-3 border-b border-border px-4 py-3 last:border-b-0"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-medium">{cmd.name}</div>
+              <div className="truncate font-mono text-xs text-muted-foreground">
+                {cmd.command}
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleSetDefault(cmd.id)}
+                className={`rounded-md border px-2 py-0.5 text-xs transition-colors ${
+                  defaultId === cmd.id
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-border text-muted-foreground hover:border-primary/50 hover:text-foreground"
+                }`}
+                title={defaultId === cmd.id ? "Remove as default" : "Set as default"}
+              >
+                {defaultId === cmd.id ? "Default ✓" : "Set default"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDelete(cmd.id)}
+                className="text-muted-foreground transition-colors hover:text-destructive"
+                aria-label={`Delete ${cmd.name}`}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        ))
+      )}
+      <div className="flex items-end gap-2 border-b border-border px-4 py-3 last:border-b-0">
+        <div className="flex flex-1 flex-col gap-1.5">
+          <input
+            type="text"
+            placeholder="Name (e.g. Dev server)"
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void handleAdd();
+            }}
+            className="h-7 rounded-md border border-input bg-background px-2 text-xs placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+          />
+          <input
+            type="text"
+            placeholder="Command (e.g. npm run dev)"
+            value={newCommand}
+            onChange={(e) => setNewCommand(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void handleAdd();
+            }}
+            className="h-7 rounded-md border border-input bg-background px-2 font-mono text-xs placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+          />
+        </div>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => void handleAdd()}
+          disabled={!newName.trim() || !newCommand.trim()}
+          className="h-7 shrink-0 gap-1 px-2 text-xs"
+        >
+          <Plus className="h-3 w-3" />
+          Add
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function SettingsView() {
   const { state, send } = useApp();
   const { setProviderEnabled } = useProviderEnabled();
@@ -2147,6 +2296,12 @@ export function SettingsView() {
             <DefaultPermissionModeRow />
             <StrictPlanModeRow />
             <DefaultModelRow />
+          </SettingsGroup>
+          <SettingsGroup
+            title="Terminal"
+            description="Named terminal sessions that appear in the provider picker alongside Claude, Codex, etc. Selecting one opens a terminal and runs the command. Set one as default so the New Thread button opens it directly."
+          >
+            <TerminalStartupCommandsSection />
           </SettingsGroup>
           <SettingsGroup
             title="Providers"

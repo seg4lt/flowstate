@@ -4,6 +4,7 @@ import { useApp } from "@/stores/app-store";
 import {
   DEFAULT_PROVIDER,
   readDefaultProvider,
+  readOpensTerminalByDefault,
 } from "@/lib/defaults-settings";
 import { PROVIDER_KINDS } from "@/lib/providers";
 import type { ProviderKind } from "@/lib/types";
@@ -18,6 +19,9 @@ interface DefaultProviderValue {
    *  pick (e.g. after creating a worktree from the project home page
    *  or the sidebar's worktree-aware new-thread dropdown). */
   defaultProvider: ProviderKind;
+  /** When true, "new thread" actions should open a terminal instead of
+   *  an AI session (the user set Terminal as their default in Settings). */
+  opensTerminal: boolean;
   /** `false` until the async read of `defaults.provider` from SQLite
    *  completes. Callers that react to user input (button clicks) must
    *  gate the action on `loaded` so a click that lands during the
@@ -56,6 +60,10 @@ interface DefaultProviderValue {
  * action (create-worktree button, etc.) while `!loaded`, otherwise a
  * fast click can fire before the preference arrives and resolve via
  * step 2 or 3 even when the user has a saved default.
+ *
+ * When `opensTerminal` is true, callers should open a terminal tab
+ * instead of starting an AI session (the user chose Terminal as their
+ * default in Settings → Defaults → Default new thread).
  */
 export function useDefaultProvider(): DefaultProviderValue {
   const { state } = useApp();
@@ -64,15 +72,19 @@ export function useDefaultProvider(): DefaultProviderValue {
   const [savedProvider, setSavedProvider] = React.useState<ProviderKind | null>(
     null,
   );
+  const [opensTerminal, setOpensTerminal] = React.useState(false);
   const [loaded, setLoaded] = React.useState(false);
 
   React.useEffect(() => {
     let cancelled = false;
-    readDefaultProvider().then((saved) => {
-      if (cancelled) return;
-      setSavedProvider(saved);
-      setLoaded(true);
-    });
+    Promise.all([readDefaultProvider(), readOpensTerminalByDefault()]).then(
+      ([provider, terminal]) => {
+        if (cancelled) return;
+        setSavedProvider(provider);
+        setOpensTerminal(terminal);
+        setLoaded(true);
+      },
+    );
     return () => {
       cancelled = true;
     };
@@ -106,5 +118,5 @@ export function useDefaultProvider(): DefaultProviderValue {
     return savedProvider ?? DEFAULT_PROVIDER;
   }, [state.providers, isProviderEnabled, savedProvider]);
 
-  return { defaultProvider, loaded };
+  return { defaultProvider, opensTerminal, loaded };
 }

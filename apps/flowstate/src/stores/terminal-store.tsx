@@ -40,6 +40,9 @@ export interface TerminalTab {
   title: string;
   /** Sidebar notification badge state. */
   notification: TerminalNotification;
+  /** Optional shell command written to the PTY immediately after it
+   *  starts (e.g. "npm run dev\r"). Sent once and never repeated. */
+  initialCommand?: string;
 }
 
 /** A full-screen terminal that occupies the main content area like a
@@ -67,6 +70,9 @@ export interface TerminalThread {
   sortOrder?: number | null;
   /** Set when an agent opened this terminal via `terminal_open`. */
   agentSessionId?: string;
+  /** Optional shell command written to the PTY immediately after it
+   *  starts (e.g. "npm run dev\r"). Sent once and never repeated. */
+  initialCommand?: string;
 }
 
 interface ProjectTerminalState {
@@ -98,14 +104,14 @@ type TerminalAction =
   | { type: "toggle_dock"; sessionId: string | null }
   | { type: "set_dock_open"; open: boolean; sessionId: string | null }
   | { type: "set_dock_height"; height: number }
-  | { type: "open_tab"; projectKey: string; cwd: string }
+  | { type: "open_tab"; projectKey: string; cwd: string; initialCommand?: string }
   | { type: "close_tab"; projectKey: string; tabId: string }
   | { type: "set_active_tab"; projectKey: string; tabId: string }
   | { type: "set_tab_title"; projectKey: string; tabId: string; title: string }
   | { type: "set_tab_notification"; projectKey: string; tabId: string; notification: TerminalNotification }
   | { type: "prune_projects"; keep: Set<string> }
   | { type: "prune_sessions"; keep: Set<string> }
-  | { type: "open_terminal_thread"; id: string; projectKey: string; cwd: string; title: string; replacedSessionId?: string; sortOrder?: number | null; agentSessionId?: string }
+  | { type: "open_terminal_thread"; id: string; projectKey: string; cwd: string; title: string; initialCommand?: string; replacedSessionId?: string; sortOrder?: number | null; agentSessionId?: string }
   | { type: "close_terminal_thread"; id: string }
   | { type: "set_terminal_thread_pty_id"; id: string; ptyId: string | null }
   | { type: "set_terminal_thread_title"; id: string; title: string }
@@ -278,6 +284,7 @@ function terminalReducer(
         cwd: action.cwd,
         title,
         notification: null,
+        initialCommand: action.initialCommand,
       };
       projects.set(action.projectKey, {
         tabs: [...current.tabs, newTab],
@@ -404,6 +411,7 @@ function terminalReducer(
         replacedSessionId: action.replacedSessionId,
         sortOrder: action.sortOrder,
         agentSessionId: action.agentSessionId,
+        initialCommand: action.initialCommand,
       };
       return { ...state, terminalThreads: [...state.terminalThreads, thread] };
     }

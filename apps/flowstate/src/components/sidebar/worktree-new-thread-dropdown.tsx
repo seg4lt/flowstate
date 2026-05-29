@@ -23,6 +23,10 @@ import { toast } from "@/hooks/use-toast";
 import { useDefaultProvider } from "@/hooks/use-default-provider";
 import { startThreadOnProject } from "@/lib/start-thread";
 import { useSuppressSidebarDrag } from "./drag-suppression";
+import {
+  readDefaultStartupCommandId,
+  readTerminalStartupCommands,
+} from "@/lib/defaults-settings";
 
 interface WorktreeAwareNewThreadProps {
   projectId: string;
@@ -55,11 +59,30 @@ function DirectDraftButton({ projectId }: { projectId: string }) {
   const navigate = useNavigate();
   const { send } = useApp();
   const { dispatch: termDispatch } = useTerminal();
-  const { defaultProvider, loaded: defaultProviderLoaded } =
+  const { defaultProvider, opensTerminal, loaded: defaultProviderLoaded } =
     useDefaultProvider();
   const notify = React.useCallback((message: string) => {
     toast({ title: "New thread", description: message, duration: 4000 });
   }, []);
+
+  async function openDefaultTerminal() {
+    const [commands, defaultId] = await Promise.all([
+      readTerminalStartupCommands(),
+      readDefaultStartupCommandId(),
+    ]);
+    const defaultCmd = commands.find((c) => c.id === defaultId);
+    const id = crypto.randomUUID();
+    termDispatch({
+      type: "open_terminal_thread",
+      id,
+      projectKey: projectId,
+      cwd: "",
+      title: "Terminal",
+      initialCommand: defaultCmd?.command,
+    });
+    void navigate({ to: "/terminal/$terminalId", params: { terminalId: id } });
+  }
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -75,6 +98,10 @@ function DirectDraftButton({ projectId }: { projectId: string }) {
       <DropdownMenuContent align="end" className="w-44">
         <DropdownMenuItem
           onClick={() => {
+            if (opensTerminal) {
+              void openDefaultTerminal();
+              return;
+            }
             void startThreadOnProject({
               projectId,
               defaultProvider,
@@ -89,25 +116,21 @@ function DirectDraftButton({ projectId }: { projectId: string }) {
             });
           }}
         >
-          <SquarePen className="mr-2 h-3.5 w-3.5" />
-          New thread
+          {opensTerminal ? (
+            <SquareTerminal className="mr-2 h-3.5 w-3.5" />
+          ) : (
+            <SquarePen className="mr-2 h-3.5 w-3.5" />
+          )}
+          {opensTerminal ? "New terminal" : "New thread"}
         </DropdownMenuItem>
-        <DropdownMenuItem
-          onClick={() => {
-            const id = crypto.randomUUID();
-            termDispatch({
-              type: "open_terminal_thread",
-              id,
-              projectKey: projectId,
-              cwd: "",
-              title: "Terminal",
-            });
-            void navigate({ to: "/terminal/$terminalId", params: { terminalId: id } });
-          }}
-        >
-          <SquareTerminal className="mr-2 h-3.5 w-3.5" />
-          New terminal
-        </DropdownMenuItem>
+        {!opensTerminal && (
+          <DropdownMenuItem
+            onClick={() => void openDefaultTerminal()}
+          >
+            <SquareTerminal className="mr-2 h-3.5 w-3.5" />
+            New terminal
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -128,7 +151,7 @@ function WorktreeDropdownInner({
   const { dispatch: termDispatch } = useTerminal();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { defaultProvider, loaded: defaultProviderLoaded } =
+  const { defaultProvider, opensTerminal, loaded: defaultProviderLoaded } =
     useDefaultProvider();
   const notify = React.useCallback((message: string) => {
     toast({ title: "New thread", description: message, duration: 4000 });
@@ -222,6 +245,10 @@ function WorktreeDropdownInner({
 
   function startThreadOnMain() {
     refreshBranchAsync(projectPath);
+    if (opensTerminal) {
+      openTerminalOnMain();
+      return;
+    }
     void startThreadOnProject({
       projectId,
       defaultProvider,
@@ -234,12 +261,20 @@ function WorktreeDropdownInner({
 
   function openTerminalOnMain() {
     setOpen(false);
-    termDispatch({ type: "set_dock_open", open: true, sessionId: null });
-    termDispatch({
-      type: "open_tab",
-      projectKey: projectId,
-      cwd: projectPath,
-    });
+    void (async () => {
+      const [commands, defaultId] = await Promise.all([
+        readTerminalStartupCommands(),
+        readDefaultStartupCommandId(),
+      ]);
+      const defaultCmd = commands.find((c) => c.id === defaultId);
+      termDispatch({ type: "set_dock_open", open: true, sessionId: null });
+      termDispatch({
+        type: "open_tab",
+        projectKey: projectId,
+        cwd: projectPath,
+        initialCommand: defaultCmd?.command,
+      });
+    })();
   }
 
   return (

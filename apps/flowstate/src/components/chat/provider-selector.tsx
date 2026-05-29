@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronDown, Check, Loader2, SquareTerminal } from "lucide-react";
 import { Command as CmdkPrimitive } from "cmdk";
@@ -19,7 +19,11 @@ import { useProviderEnabled } from "@/hooks/use-provider-enabled";
 import { isMacOS } from "@/lib/popout";
 import { openTerminalThread } from "@/lib/open-terminal-thread";
 import { rememberPickedModel } from "@/lib/model-settings";
-import { readDefaultModel } from "@/lib/defaults-settings";
+import {
+  readDefaultModel,
+  readTerminalStartupCommands,
+  type TerminalStartupCommand,
+} from "@/lib/defaults-settings";
 import { FOCUS_CHAT_INPUT_EVENT } from "@/lib/keyboard-shortcuts";
 import { ALL_PROVIDERS } from "@/lib/providers";
 import { ProviderIcon, PROVIDER_ICON_COLOR_CLASS } from "./provider-icon";
@@ -69,6 +73,12 @@ export function ProviderSelector({
   const [open, setOpen] = useState(false);
   const [pendingProvider, setPendingProvider] =
     useState<ProviderKind | null>(null);
+  const [terminalCommands, setTerminalCommands] = useState<TerminalStartupCommand[]>([]);
+
+  useEffect(() => {
+    if (!nativeTerminal) return;
+    readTerminalStartupCommands().then(setTerminalCommands).catch(() => {});
+  }, [nativeTerminal]);
 
   const providerMap = new Map(state.providers.map((p) => [p.kind, p]));
   const enabledProviders = ALL_PROVIDERS.filter(({ kind }) =>
@@ -128,7 +138,7 @@ export function ProviderSelector({
     }
   }
 
-  function handleOpenTerminal() {
+  function handleOpenTerminal(initialCommand?: string) {
     setOpen(false);
     const session =
       state.sessions.get(sessionId) ??
@@ -148,6 +158,7 @@ export function ProviderSelector({
       cwd,
       replacedSessionId: sessionId,
       sortOrder,
+      initialCommand,
     });
     void send({ type: "delete_session", session_id: sessionId });
   }
@@ -243,12 +254,28 @@ export function ProviderSelector({
                 <CommandSeparator />
                 <CommandItem
                   value="terminal shell native"
-                  onSelect={handleOpenTerminal}
+                  onSelect={() => handleOpenTerminal()}
                 >
                   <span className="mr-2 w-3" />
                   <SquareTerminal className="mr-2 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
                   <span className="flex-1 truncate">Terminal</span>
                 </CommandItem>
+                {terminalCommands.map((cmd) => (
+                  <CommandItem
+                    key={cmd.id}
+                    value={`terminal ${cmd.name} ${cmd.command}`}
+                    onSelect={() => handleOpenTerminal(cmd.command)}
+                  >
+                    <span className="mr-2 w-3" />
+                    <SquareTerminal className="mr-2 h-3.5 w-3.5 shrink-0 text-emerald-600/60 dark:text-emerald-400/60" />
+                    <span className="flex-1 truncate">{cmd.name}</span>
+                    <span className="ml-2 shrink-0 font-mono text-[10px] text-muted-foreground">
+                      {cmd.command.length > 20
+                        ? `${cmd.command.slice(0, 20)}…`
+                        : cmd.command}
+                    </span>
+                  </CommandItem>
+                ))}
               </>
             )}
           </CommandList>

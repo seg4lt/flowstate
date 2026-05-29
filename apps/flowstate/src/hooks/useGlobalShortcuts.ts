@@ -60,7 +60,7 @@ export function useGlobalShortcuts(params: {
 }): void {
   const { openShortcutsHelp, openProjectPicker, mode = "main" } = params;
   const { state, send } = useApp();
-  const { state: terminalState } = useTerminal();
+  const { state: terminalState, dispatch: terminalDispatch } = useTerminal();
   const matches = useMatches();
   const navigate = useNavigate();
   // The default-provider preference is async (SQLite-backed). Reading
@@ -68,7 +68,7 @@ export function useGlobalShortcuts(params: {
   // the keypress path (breaks preventDefault flow) or block on a
   // ref. Pre-resolve at the hook layer and stash so the handler is a
   // synchronous read.
-  const { defaultProvider, loaded: defaultProviderLoaded } =
+  const { defaultProvider, opensTerminal, loaded: defaultProviderLoaded } =
     useDefaultProvider();
 
   // Build the per-press context lazily inside the listener so the
@@ -99,6 +99,10 @@ export function useGlobalShortcuts(params: {
   React.useEffect(() => {
     sendRef.current = send;
   }, [send]);
+  const terminalDispatchRef = React.useRef(terminalDispatch);
+  React.useEffect(() => {
+    terminalDispatchRef.current = terminalDispatch;
+  }, [terminalDispatch]);
   const defaultProviderRef = React.useRef(defaultProvider);
   React.useEffect(() => {
     defaultProviderRef.current = defaultProvider;
@@ -107,6 +111,10 @@ export function useGlobalShortcuts(params: {
   React.useEffect(() => {
     defaultProviderLoadedRef.current = defaultProviderLoaded;
   }, [defaultProviderLoaded]);
+  const opensTerminalRef = React.useRef(opensTerminal);
+  React.useEffect(() => {
+    opensTerminalRef.current = opensTerminal;
+  }, [opensTerminal]);
 
   // Active bindings — DSL strings resolved through the override store.
   // Recomputed when overrides change so a rebinding is live without a
@@ -207,6 +215,8 @@ export function useGlobalShortcuts(params: {
           sendMsg: sendRef.current,
           defaultProvider: defaultProviderRef.current,
           defaultProviderLoaded: defaultProviderLoadedRef.current,
+          opensTerminal: opensTerminalRef.current,
+          terminalDispatch: terminalDispatchRef.current,
           terminalThreads: terminalThreadsRef.current,
           activeTerminalId: activeTerminalIdRef.current,
         });
@@ -304,6 +314,8 @@ interface BuildCtxArgs {
   sendMsg: ReturnType<typeof useApp>["send"];
   defaultProvider: ProviderKind;
   defaultProviderLoaded: boolean;
+  opensTerminal: boolean;
+  terminalDispatch: ReturnType<typeof useTerminal>["dispatch"];
   terminalThreads: ShortcutTerminalThread[];
   activeTerminalId: string | null;
 }
@@ -317,6 +329,8 @@ function buildCtx(args: BuildCtxArgs): ShortcutCtx {
     sendMsg,
     defaultProvider,
     defaultProviderLoaded,
+    opensTerminal,
+    terminalDispatch,
     terminalThreads,
     activeTerminalId,
   } = args;
@@ -359,8 +373,31 @@ function buildCtx(args: BuildCtxArgs): ShortcutCtx {
         terminalThreads,
         activeTerminalId,
       );
-      if (projectId === null) {
+      if (projectId === null || projectId === undefined) {
         notify("Open a thread first to start one in its project");
+        return;
+      }
+      if (opensTerminal) {
+        const { readDefaultStartupCommandId, readTerminalStartupCommands } =
+          await import("@/lib/defaults-settings");
+        const [commands, defaultId] = await Promise.all([
+          readTerminalStartupCommands(),
+          readDefaultStartupCommandId(),
+        ]);
+        const defaultCmd = commands.find((c) => c.id === defaultId);
+        const id = crypto.randomUUID();
+        terminalDispatch({
+          type: "open_terminal_thread",
+          id,
+          projectKey: projectId,
+          cwd: "",
+          title: "Terminal",
+          initialCommand: defaultCmd?.command,
+        });
+        void navigate({
+          to: "/terminal/$terminalId",
+          params: { terminalId: id },
+        } as unknown as Parameters<typeof navigate>[0]);
         return;
       }
       await startThreadOnProject({
