@@ -127,10 +127,17 @@ function withProjectBase(
 ): string {
   const baseHref = projectBaseHref(projectPath, filePath);
 
-  // Cheap pre-check: if the author already wrote a <base href>, leave it
-  // alone but we still need target="_self" further below.
+  // If the author already wrote a <base href>, respect their URL resolution
+  // but still ensure target="_self" so named-anchor clicks (#section) stay
+  // inside the srcdoc iframe instead of navigating the parent Tauri window.
   const authorHasBase = /<base\b[^>]*\bhref\s*=/i.test(html.slice(0, 4096));
-  if (authorHasBase) return html;
+  if (authorHasBase) {
+    // If the author's <base> already sets a target, honour their intent.
+    const authorHasTarget = /<base\b[^>]*\btarget\s*=/i.test(html.slice(0, 4096));
+    if (authorHasTarget) return html;
+    // Splice target="_self" into the first <base> opening tag.
+    return html.replace(/(<base\b[^>]*)>/i, '$1 target="_self">');
+  }
 
   // `target="_self"` keeps named-anchor clicks (#section) inside the
   // srcdoc iframe instead of navigating the parent Tauri window.

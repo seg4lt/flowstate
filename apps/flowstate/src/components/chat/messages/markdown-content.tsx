@@ -17,6 +17,9 @@ function handleLinkClick(
   href: string | undefined,
 ) {
   if (!href) return;
+  // Named anchors (#section) should scroll within the rendered content —
+  // don't intercept them; let the browser handle the in-page navigation.
+  if (href.startsWith("#")) return;
   event.preventDefault();
   if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
     void openUrl(href);
