@@ -1,16 +1,10 @@
 import * as React from "react";
 import {
+  Archive,
   Bot,
-  EllipsisVertical,
   GitBranch,
-  Trash2,
+  X,
 } from "lucide-react";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import {
   SidebarMenuSubButton,
   SidebarMenuSubItem,
@@ -36,6 +30,7 @@ interface TerminalItemProps {
   worktreePath?: string | null;
   onClick: () => void;
   onRename: (title: string) => void;
+  onArchive: () => void;
   onClose: () => void;
 }
 
@@ -48,6 +43,7 @@ export function TerminalItem({
   worktreePath = null,
   onClick,
   onRename,
+  onArchive,
   onClose,
 }: TerminalItemProps) {
   const [editing, setEditing] = React.useState(false);
@@ -181,29 +177,30 @@ export function TerminalItem({
         </span>
       )}
 
-      {/* Actions — keep the thread-style overflow pattern. */}
       {!editing && (
         <div
           className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity group-hover/terminal:opacity-100 has-[[data-state=open]]:opacity-100"
           onClick={(e) => e.stopPropagation()}
           onKeyDown={(e) => e.stopPropagation()}
         >
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                className="inline-flex h-5 w-5 items-center justify-center rounded-md text-sidebar-foreground outline-none hover:bg-sidebar-accent"
-              >
-                <EllipsisVertical className="h-3 w-3" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="min-w-36">
-              <DropdownMenuItem variant="destructive" onClick={onClose}>
-                <Trash2 className="mr-2 h-3.5 w-3.5" />
-                Delete
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <button
+            type="button"
+            title="Archive terminal"
+            aria-label="Archive terminal"
+            className="inline-flex h-5 w-5 items-center justify-center rounded-md text-sidebar-foreground outline-none hover:bg-sidebar-accent"
+            onClick={onArchive}
+          >
+            <Archive className="h-3 w-3" />
+          </button>
+          <button
+            type="button"
+            title="Delete terminal"
+            aria-label="Delete terminal"
+            className="inline-flex h-5 w-5 items-center justify-center rounded-md text-sidebar-foreground outline-none hover:bg-sidebar-accent"
+            onClick={onClose}
+          >
+            <X className="h-3 w-3" />
+          </button>
         </div>
       )}
     </SidebarMenuSubItem>

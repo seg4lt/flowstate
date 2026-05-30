@@ -2,6 +2,7 @@ import * as React from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
+  Archive,
   Check,
   ChevronDown,
   Code,
@@ -14,7 +15,7 @@ import {
   PinOff,
   SquareTerminal,
   Terminal,
-  Trash2,
+  X,
 } from "lucide-react";
 import { useTerminal, NO_PROJECT_KEY } from "@/stores/terminal-store";
 import { useApp } from "@/stores/app-store";
@@ -66,6 +67,7 @@ import { readPtyTranscript } from "@/lib/api/pty";
 import type { AggregatedFileDiff } from "@/lib/git-diff-stream";
 import { useCopy } from "@/hooks/use-copy";
 import { TerminalReviewCommentsBar } from "./terminal-review-comments";
+import { terminalThreadToMarkdown } from "@/lib/terminal-archive";
 
 interface TerminalViewProps {
   terminalId: string;
@@ -124,6 +126,7 @@ export function TerminalView({ terminalId }: TerminalViewProps) {
   const showMacTrafficSpacer =
     isMacOS() && (inPopout || sidebarState === "collapsed");
   const [copyingTranscript, setCopyingTranscript] = React.useState(false);
+  const [archivingTerminal, setArchivingTerminal] = React.useState(false);
 
   const [pinned, setPinned] = React.useState<boolean>(() =>
     readPopoutPinPref(),
@@ -197,6 +200,46 @@ export function TerminalView({ terminalId }: TerminalViewProps) {
   function handleClose() {
     dispatch({ type: "close_terminal_thread", id: terminalId });
     void navigate({ to: "/" });
+  }
+
+  async function handleArchive() {
+    if (!thread || archivingTerminal) return;
+    const ptyId =
+      thread.ptyId ?? (thread.id.startsWith("term_") ? thread.id : null);
+    setArchivingTerminal(true);
+    try {
+      const archivedAt = new Date().toISOString();
+      const transcript = ptyId ? await readPtyTranscript(ptyId) : "";
+      const archiveId = crypto.randomUUID();
+      dispatch({
+        type: "archive_terminal_thread",
+        id: terminalId,
+        archive: {
+          id: archiveId,
+          title: thread.title || "Terminal",
+          projectKey: thread.projectKey,
+          cwd: thread.cwd,
+          archivedAt,
+          markdown: terminalThreadToMarkdown({
+            thread,
+            transcript,
+            archivedAt,
+          }),
+        },
+      });
+      toast({ description: "Terminal archived.", duration: 2500 });
+      void navigate({
+        to: "/terminal-archive/$archiveId",
+        params: { archiveId },
+      });
+    } catch (err) {
+      toast({
+        title: "Archive failed",
+        description: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setArchivingTerminal(false);
+    }
   }
 
   const title = thread?.title ?? "Terminal";
@@ -615,6 +658,16 @@ export function TerminalView({ terminalId }: TerminalViewProps) {
           >
             <Copy className="h-3 w-3" />
           </Button>
+          <Button
+            variant="outline"
+            size="icon-xs"
+            onClick={() => void handleArchive()}
+            disabled={!thread || archivingTerminal}
+            title="Archive terminal"
+            aria-label="Archive terminal"
+          >
+            <Archive className="h-3 w-3" />
+          </Button>
           <DropdownMenu open={editorMenuOpen} onOpenChange={setEditorMenuOpen}>
             <DropdownMenuTrigger asChild>
               <button
@@ -653,9 +706,10 @@ export function TerminalView({ terminalId }: TerminalViewProps) {
             variant="outline"
             size="icon-xs"
             onClick={handleClose}
-            title="Close terminal"
+            title="Delete terminal"
+            aria-label="Delete terminal"
           >
-            <Trash2 className="h-3 w-3" />
+            <X className="h-3 w-3" />
           </Button>
         </div>
       </header>

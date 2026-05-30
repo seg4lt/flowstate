@@ -86,9 +86,11 @@ import { startThreadOnProject } from "@/lib/start-thread";
 import { prefetchSessionsBackground } from "@/lib/queries";
 import { toast } from "@/hooks/use-toast";
 import { useTerminal, NO_PROJECT_KEY } from "@/stores/terminal-store";
-import type { TerminalThread } from "@/stores/terminal-store";
+import type { TerminalArchive, TerminalThread } from "@/stores/terminal-store";
 import type { SessionSummary } from "@/lib/types";
 import type { SessionDisplay } from "@/lib/api/display";
+import { readPtyTranscript } from "@/lib/api/pty";
+import { terminalThreadToMarkdown } from "@/lib/terminal-archive";
 
 /** Sentinel groupId for the unassigned ("General") thread bucket. A
  *  literal string can't collide with a real project_id (those are
@@ -517,12 +519,61 @@ function AppSidebarBody() {
     closeIfMobile();
   }
 
+  function handleTerminalArchiveClick(archiveId: string) {
+    void navigate({
+      to: "/terminal-archive/$archiveId",
+      params: { archiveId },
+    });
+    closeIfMobile();
+  }
+
   function handleTerminalClose(terminalId: string) {
     termDispatch({ type: "close_terminal_thread", id: terminalId });
   }
 
+  async function handleTerminalArchive(thread: TerminalThread) {
+    const ptyId =
+      thread.ptyId ?? (thread.id.startsWith("term_") ? thread.id : null);
+    try {
+      const archivedAt = new Date().toISOString();
+      const transcript = ptyId ? await readPtyTranscript(ptyId) : "";
+      const archiveId = crypto.randomUUID();
+      termDispatch({
+        type: "archive_terminal_thread",
+        id: thread.id,
+        archive: {
+          id: archiveId,
+          title: thread.title || "Terminal",
+          projectKey: thread.projectKey,
+          cwd: thread.cwd,
+          archivedAt,
+          markdown: terminalThreadToMarkdown({
+            thread,
+            transcript,
+            archivedAt,
+          }),
+        },
+      });
+      toast({ description: "Terminal archived.", duration: 2500 });
+      void navigate({
+        to: "/terminal-archive/$archiveId",
+        params: { archiveId },
+      });
+      closeIfMobile();
+    } catch (err) {
+      toast({
+        title: "Archive failed",
+        description: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
   function handleTerminalRename(terminalId: string, title: string) {
     termDispatch({ type: "rename_terminal_thread", id: terminalId, title });
+  }
+
+  function handleTerminalArchiveDelete(archiveId: string) {
+    termDispatch({ type: "delete_terminal_archive", id: archiveId });
   }
 
   // Pull worktree metadata for a given session's SDK project. If the
@@ -824,6 +875,9 @@ function AppSidebarBody() {
                                 onRename={(title) =>
                                   handleTerminalRename(thread.id, title)
                                 }
+                                onArchive={() =>
+                                  void handleTerminalArchive(thread)
+                                }
                                 onClose={() => handleTerminalClose(thread.id)}
                               />
                             );
@@ -973,6 +1027,9 @@ function AppSidebarBody() {
                                         }
                                         onRename={(title) =>
                                           handleTerminalRename(thread.id, title)
+                                        }
+                                        onArchive={() =>
+                                          void handleTerminalArchive(thread)
                                         }
                                         onClose={() =>
                                           handleTerminalClose(thread.id)
@@ -1161,7 +1218,75 @@ function AppSidebarBody() {
                           </SidebarMenuSubItem>
                         </Collapsible>
                       ))}
-                      {state.archivedSessions.length === 0 && (
+                      {termState.archivedTerminalThreads.length > 0 && (
+                        <Collapsible className="group/archived-terminals">
+                          <SidebarMenuSubItem>
+                            <CollapsibleTrigger asChild>
+                              <SidebarMenuSubButton className="h-7 w-full min-w-0">
+                                <ChevronRight className="h-3 w-3 shrink-0 transition-transform duration-200 group-data-[state=open]/archived-terminals:rotate-90" />
+                                <span className="flex-1 truncate text-xs font-medium">
+                                  Terminals
+                                </span>
+                                <span className="text-[10px] tabular-nums text-muted-foreground">
+                                  {termState.archivedTerminalThreads.length}
+                                </span>
+                              </SidebarMenuSubButton>
+                            </CollapsibleTrigger>
+                            <CollapsibleContent>
+                              <SidebarMenuSub className="mx-2 px-1.5">
+                                {termState.archivedTerminalThreads.map(
+                                  (archive: TerminalArchive) => (
+                                    <SidebarMenuSubItem
+                                      key={archive.id}
+                                      className="group/terminal-archive -mr-6"
+                                    >
+                                      <SidebarMenuSubButton
+                                        className="h-7 w-full min-w-0 cursor-pointer rounded-r-none pr-8"
+                                        isActive={
+                                          location.pathname ===
+                                          `/terminal-archive/${archive.id}`
+                                        }
+                                        onClick={() =>
+                                          handleTerminalArchiveClick(archive.id)
+                                        }
+                                      >
+                                        <SquareTerminal className="h-3 w-3 shrink-0 text-muted-foreground" />
+                                        <span className="flex-1 truncate text-xs">
+                                          {archive.title || "Terminal"}
+                                        </span>
+                                      </SidebarMenuSubButton>
+                                      <div
+                                        className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity group-hover/terminal-archive:opacity-100"
+                                        onClick={(e) => e.stopPropagation()}
+                                        onKeyDown={(e) => e.stopPropagation()}
+                                        onPointerDown={(e) =>
+                                          e.stopPropagation()
+                                        }
+                                      >
+                                        <button
+                                          type="button"
+                                          title="Delete archive"
+                                          aria-label="Delete archive"
+                                          className="inline-flex h-5 w-5 items-center justify-center rounded-md text-sidebar-foreground outline-none hover:bg-sidebar-accent"
+                                          onClick={() =>
+                                            handleTerminalArchiveDelete(
+                                              archive.id,
+                                            )
+                                          }
+                                        >
+                                          <Trash2 className="h-3 w-3" />
+                                        </button>
+                                      </div>
+                                    </SidebarMenuSubItem>
+                                  ),
+                                )}
+                              </SidebarMenuSub>
+                            </CollapsibleContent>
+                          </SidebarMenuSubItem>
+                        </Collapsible>
+                      )}
+                      {state.archivedSessions.length === 0 &&
+                        termState.archivedTerminalThreads.length === 0 && (
                         <SidebarMenuSubItem>
                           <span className="px-2 py-1 text-xs text-muted-foreground">
                             No archived threads

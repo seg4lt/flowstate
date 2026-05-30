@@ -31,6 +31,7 @@ import { SettingsView } from "@/components/settings/settings-view";
 import { UsageView } from "@/components/usage/usage-view";
 import { FeaturesView } from "@/components/features/features-view";
 import { TerminalView } from "@/components/terminal/TerminalView";
+import { TerminalArchiveView } from "@/components/terminal/TerminalArchiveView";
 import { Toaster } from "@/components/ui/toaster";
 import { UpdateBanner } from "@/components/update-banner";
 import { ProvisioningSplash } from "@/components/provisioning-splash";
@@ -619,6 +620,17 @@ const terminalRoute = createRoute({
   },
 });
 
+const terminalArchiveRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/terminal-archive/$archiveId",
+  component: function TerminalArchivePage() {
+    const { archiveId } = useParams({
+      from: "/terminal-archive/$archiveId",
+    });
+    return <TerminalArchiveView archiveId={archiveId} />;
+  },
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   chatRoute,
@@ -629,6 +641,7 @@ const routeTree = rootRoute.addChildren([
   usageRoute,
   featuresRoute,
   terminalRoute,
+  terminalArchiveRoute,
 ]);
 
 export const router = createRouter({ routeTree });

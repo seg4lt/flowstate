@@ -75,6 +75,15 @@ export interface TerminalThread {
   initialCommand?: string;
 }
 
+export interface TerminalArchive {
+  id: string;
+  title: string;
+  projectKey: string;
+  cwd: string;
+  markdown: string;
+  archivedAt: string;
+}
+
 interface ProjectTerminalState {
   tabs: TerminalTab[];
   activeTabIndex: number;
@@ -98,6 +107,8 @@ interface TerminalState {
   projects: Map<string, ProjectTerminalState>;
   /** Full-screen terminal threads — each has its own route. */
   terminalThreads: TerminalThread[];
+  /** Read-only markdown snapshots of terminal threads. */
+  archivedTerminalThreads: TerminalArchive[];
 }
 
 type TerminalAction =
@@ -113,6 +124,8 @@ type TerminalAction =
   | { type: "prune_sessions"; keep: Set<string> }
   | { type: "open_terminal_thread"; id: string; projectKey: string; cwd: string; title: string; initialCommand?: string; replacedSessionId?: string; sortOrder?: number | null; agentSessionId?: string }
   | { type: "close_terminal_thread"; id: string }
+  | { type: "archive_terminal_thread"; id: string; archive: TerminalArchive }
+  | { type: "delete_terminal_archive"; id: string }
   | { type: "set_terminal_thread_pty_id"; id: string; ptyId: string | null }
   | { type: "set_terminal_thread_title"; id: string; title: string }
   | { type: "rename_terminal_thread"; id: string; title: string }
@@ -121,6 +134,7 @@ type TerminalAction =
 const DOCK_OPEN_KEY = "flowstate:terminal-dock-open";
 const DOCK_HEIGHT_KEY = "flowstate:terminal-dock-height";
 const TERMINAL_THREADS_KEY = "flowstate:terminal-threads";
+const TERMINAL_ARCHIVES_KEY = "flowstate:terminal-archives";
 const DOCK_DEFAULT_HEIGHT = 320;
 const DOCK_MIN_HEIGHT = 120;
 const DOCK_MAX_HEIGHT = 900;
@@ -171,6 +185,40 @@ function readTerminalThreads(): TerminalThread[] {
   }
 }
 
+function readTerminalArchives(): TerminalArchive[] {
+  try {
+    const raw = window.localStorage.getItem(TERMINAL_ARCHIVES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((item): TerminalArchive[] => {
+      if (
+        !item ||
+        typeof item.id !== "string" ||
+        typeof item.title !== "string" ||
+        typeof item.projectKey !== "string" ||
+        typeof item.cwd !== "string" ||
+        typeof item.markdown !== "string" ||
+        typeof item.archivedAt !== "string"
+      ) {
+        return [];
+      }
+      return [
+        {
+          id: item.id,
+          title: item.title,
+          projectKey: item.projectKey,
+          cwd: item.cwd,
+          markdown: item.markdown,
+          archivedAt: item.archivedAt,
+        },
+      ];
+    });
+  } catch {
+    return [];
+  }
+}
+
 function readInitial(): TerminalState {
   // Persisting `defaultDockOpen` is safe: TerminalDock's auto-spawn
   // effect is gated on a false→true transition of `dockOpen` or a
@@ -200,6 +248,7 @@ function readInitial(): TerminalState {
     dockHeight,
     projects: new Map(),
     terminalThreads: readTerminalThreads(),
+    archivedTerminalThreads: readTerminalArchives(),
   };
 }
 
@@ -420,6 +469,24 @@ function terminalReducer(
         ...state,
         terminalThreads: state.terminalThreads.filter((t) => t.id !== action.id),
       };
+    case "archive_terminal_thread":
+      return {
+        ...state,
+        terminalThreads: state.terminalThreads.filter((t) => t.id !== action.id),
+        archivedTerminalThreads: [
+          action.archive,
+          ...state.archivedTerminalThreads.filter(
+            (archive) => archive.id !== action.archive.id,
+          ),
+        ],
+      };
+    case "delete_terminal_archive":
+      return {
+        ...state,
+        archivedTerminalThreads: state.archivedTerminalThreads.filter(
+          (archive) => archive.id !== action.id,
+        ),
+      };
     case "set_terminal_thread_pty_id":
       return {
         ...state,
@@ -523,6 +590,17 @@ export function TerminalProvider({ children }: { children: React.ReactNode }) {
       // ignore
     }
   }, [state.terminalThreads]);
+
+  React.useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        TERMINAL_ARCHIVES_KEY,
+        JSON.stringify(state.archivedTerminalThreads),
+      );
+    } catch {
+      // ignore
+    }
+  }, [state.archivedTerminalThreads]);
 
   const value = React.useMemo(() => ({ state, dispatch }), [state]);
   return (
