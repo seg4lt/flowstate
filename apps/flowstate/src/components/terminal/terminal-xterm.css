@@ -5,6 +5,10 @@
   overflow: hidden;
   box-sizing: border-box;
   padding: 4px 6px;
+  background: #fbfaf7;
+}
+
+.dark .flowstate-xterm-container {
   background: #0f1115;
 }
 
