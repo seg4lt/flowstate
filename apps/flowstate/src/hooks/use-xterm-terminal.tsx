@@ -355,6 +355,11 @@ export function useXtermTerminal({
       scrollOnUserInput: true,
       convertEol: false,
       allowProposedApi: true,
+      // Cursor Agent paints its composer with a truecolor dark background
+      // but leaves the foreground at the terminal default. In light mode that
+      // makes input text nearly black on black; let xterm repair only cells
+      // whose foreground/background contrast is too low.
+      minimumContrastRatio: 4.5,
       fontFamily:
         '"Flowstate Cascadia Mono NF", "Cascadia Mono NF", "Cascadia Mono", "Cascadia Code", monospace',
       theme: xtermTheme(initialThemeRef.current),
