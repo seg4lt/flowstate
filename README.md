@@ -96,7 +96,6 @@ Outputs land in `target/release/bundle/`.
 - `crates/core/` — agent runtime, orchestrator, provider adapters,
   persistence (transport-agnostic)
 - `crates/middleman/` — transport glue (Tauri IPC; HTTP+WS archived)
-- `docs/screenshots/` — captured app screenshots
 - `.github/workflows/build.yml` — tag-triggered release build
 
 See [`apps/flowstate/README.md`](apps/flowstate/README.md) for
