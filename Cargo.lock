@@ -1540,7 +1540,7 @@ dependencies = [
 
 [[package]]
 name = "flowstate"
-version = "0.2.56"
+version = "0.2.57"
 dependencies = [
  "anyhow",
  "async-trait",
