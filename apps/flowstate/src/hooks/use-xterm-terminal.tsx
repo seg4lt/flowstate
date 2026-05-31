@@ -22,6 +22,8 @@ function isTauri(): boolean {
 export interface UseXtermTerminalOptions {
   /** Tab / thread id — when `term_…`, attaches to the agent backend PTY. */
   tabId?: string;
+  /** Disable backend attachment for restored `term_…` UI ids after restart. */
+  attachToBackendTerminal?: boolean;
   cwd: string;
   isVisible: boolean;
   /** When false, never steal keyboard focus (agent-owned terminals). */
@@ -182,6 +184,7 @@ function fitXtermToContainer(term: XTerm, container: HTMLElement): void {
 
 export function useXtermTerminal({
   tabId,
+  attachToBackendTerminal = true,
   cwd,
   isVisible,
   autoFocus = true,
@@ -272,7 +275,9 @@ export function useXtermTerminal({
     }
   }, []);
 
-  const attachTerminalId = backendTerminalId(tabId);
+  const attachTerminalId = attachToBackendTerminal
+    ? backendTerminalId(tabId)
+    : undefined;
   const write = React.useCallback((data: string | Uint8Array) => {
     const term = termRef.current;
     if (!term) return;

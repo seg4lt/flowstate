@@ -73,6 +73,8 @@ export interface TerminalThread {
   /** Optional shell command written to the PTY immediately after it
    *  starts (e.g. "npm run dev\r"). Sent once and never repeated. */
   initialCommand?: string;
+  /** True when this row was restored from durable UI state. */
+  restored?: boolean;
 }
 
 export interface TerminalArchive {
@@ -177,6 +179,11 @@ function readTerminalThreads(): TerminalThread[] {
             typeof item.agentSessionId === "string"
               ? item.agentSessionId
               : undefined,
+          initialCommand:
+            typeof item.initialCommand === "string"
+              ? item.initialCommand
+              : undefined,
+          restored: true,
         },
       ];
     });

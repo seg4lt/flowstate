@@ -33,6 +33,7 @@ export function TerminalThreadsHost() {
             cwd={thread.cwd}
             isActive={isActive}
             initialCommand={thread.initialCommand}
+            restored={thread.restored}
             onTitleChange={(title) =>
               dispatch({
                 type: "set_terminal_thread_title",
@@ -70,6 +71,7 @@ function TerminalThreadPanel({
   cwd,
   isActive,
   initialCommand,
+  restored,
   onTitleChange,
   onExit,
   onPtyIdChange,
@@ -79,6 +81,7 @@ function TerminalThreadPanel({
   cwd: string;
   isActive: boolean;
   initialCommand?: string;
+  restored?: boolean;
   onTitleChange: (title: string) => void;
   onExit: () => void;
   onPtyIdChange: (ptyId: string | null) => void;
@@ -99,6 +102,7 @@ function TerminalThreadPanel({
         cwd={cwd}
         isVisible={isActive}
         initialCommand={initialCommand}
+        restored={restored}
         onTitleChange={onTitleChange}
         onExit={onExit}
         onPtyIdChange={onPtyIdChange}

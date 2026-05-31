@@ -113,6 +113,14 @@ function sumDiffStats(diffs: AggregatedFileDiff[]): {
   return { additions, deletions };
 }
 
+function compactPath(path: string | null | undefined): string | null {
+  const trimmed = path?.trim();
+  if (!trimmed) return null;
+  const homeMatch = trimmed.match(/^\/Users\/([^/]+)(\/.*)?$/);
+  if (homeMatch) return `~${homeMatch[2] ?? ""}`;
+  return trimmed;
+}
+
 export function TerminalView({ terminalId }: TerminalViewProps) {
   const { state: appState } = useApp();
   const { state, dispatch } = useTerminal();
@@ -243,6 +251,7 @@ export function TerminalView({ terminalId }: TerminalViewProps) {
   }
 
   const title = thread?.title ?? "Terminal";
+  const cwdLabel = compactPath(thread?.cwd);
 
   const commentSessionId = React.useMemo(() => {
     const replaced = thread?.replacedSessionId;
@@ -547,10 +556,20 @@ export function TerminalView({ terminalId }: TerminalViewProps) {
           />
           <span
             data-tauri-drag-region
-            className="min-w-0 flex-1 truncate font-medium select-none"
+            className="min-w-0 truncate font-medium select-none"
           >
             {title}
           </span>
+          {cwdLabel && (
+            <span
+              data-tauri-drag-region
+              className="hidden min-w-0 max-w-[45%] items-center gap-1 truncate text-xs text-muted-foreground select-none sm:inline-flex"
+              title={thread?.cwd}
+            >
+              <FolderOpen className="h-3 w-3 shrink-0" />
+              <span className="truncate">{cwdLabel}</span>
+            </span>
+          )}
         </div>
         <div
           className="ml-auto flex items-center gap-0.5"

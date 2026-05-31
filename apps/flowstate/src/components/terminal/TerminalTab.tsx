@@ -16,6 +16,8 @@ interface TerminalTabProps {
   onNotificationChange?: (notification: TerminalNotification) => void;
   /** Optional shell command sent to the PTY once it's ready (e.g. "npm run dev"). */
   initialCommand?: string;
+  /** True when this terminal thread was restored from persisted UI state. */
+  restored?: boolean;
 }
 
 function isTauri(): boolean {
@@ -31,11 +33,14 @@ export function TerminalTab({
   onPtyIdChange,
   onNotificationChange,
   initialCommand,
+  restored = false,
 }: TerminalTabProps) {
   const wasm = useWasmTerminal();
-  const isAgentTerminal = tabId.startsWith("term_");
+  const attachToBackendTerminal = tabId.startsWith("term_") && !restored;
+  const isAgentTerminal = attachToBackendTerminal;
   const { terminal, ready, error, adapterRef } = useXtermTerminal({
     tabId,
+    attachToBackendTerminal,
     cwd,
     isVisible,
     autoFocus: !isAgentTerminal,
@@ -50,11 +55,13 @@ export function TerminalTab({
   // were to change (it shouldn't — it comes from the store snapshot).
   const commandSentRef = React.useRef(false);
   React.useEffect(() => {
-    if (!ready || commandSentRef.current || !initialCommand?.trim()) return;
+    if (restored) return;
+    const command = initialCommand;
+    if (!ready || commandSentRef.current || !command?.trim()) return;
     commandSentRef.current = true;
-    const cmd = initialCommand.endsWith("\r") ? initialCommand : `${initialCommand}\r`;
+    const cmd = command.endsWith("\r") ? command : `${command}\r`;
     adapterRef.current?.handleData(cmd);
-  }, [ready, initialCommand, adapterRef]);
+  }, [ready, restored, initialCommand, adapterRef]);
 
   if (!wasm) {
     return (
