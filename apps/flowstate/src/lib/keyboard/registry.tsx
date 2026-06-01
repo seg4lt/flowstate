@@ -148,6 +148,7 @@ export const TOGGLE_CODE_VIEW_EVENT = "flowstate:toggle-code-view";
 export const OPEN_CODE_VIEW_EVENT = "flowstate:open-code-view";
 export const OPEN_EDITOR_PICKER_EVENT = "flowstate:open-editor-picker";
 export const LAUNCH_DEFAULT_EDITOR_EVENT = "flowstate:launch-default-editor";
+export const OPEN_PROVIDER_PICKER_EVENT = "flowstate:open-provider-picker";
 export const OPEN_MODEL_PICKER_EVENT = "flowstate:open-model-picker";
 export const OPEN_EFFORT_PICKER_EVENT = "flowstate:open-effort-picker";
 export const ADD_PROJECT_EVENT = "flowstate:add-project";
@@ -285,6 +286,15 @@ export const SHORTCUTS: Shortcut[] = [
         "Open a file in the code view to add a line comment",
       );
     },
+  },
+  {
+    id: "open-provider-picker",
+    label: "Open provider picker",
+    defaultBinding: "mod+shift+p",
+    group: "View",
+    fireInTextInputs: true,
+    run: () =>
+      window.dispatchEvent(new CustomEvent(OPEN_PROVIDER_PICKER_EVENT)),
   },
   {
     id: "open-model-picker",

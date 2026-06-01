@@ -24,7 +24,10 @@ import {
   readTerminalStartupCommands,
   type TerminalStartupCommand,
 } from "@/lib/defaults-settings";
-import { FOCUS_CHAT_INPUT_EVENT } from "@/lib/keyboard-shortcuts";
+import {
+  FOCUS_CHAT_INPUT_EVENT,
+  OPEN_PROVIDER_PICKER_EVENT,
+} from "@/lib/keyboard-shortcuts";
 import { ALL_PROVIDERS } from "@/lib/providers";
 import { ProviderIcon, PROVIDER_ICON_COLOR_CLASS } from "./provider-icon";
 import { toast } from "@/hooks/use-toast";
@@ -94,6 +97,14 @@ export function ProviderSelector({
   // ModelSelector's loading-models pattern).
   const showSpinner = pendingProvider !== null;
   const showSearch = enabledProviders.length >= SEARCH_RELEVANT_PROVIDER_COUNT;
+
+  useEffect(() => {
+    function onOpen() {
+      setOpen(true);
+    }
+    window.addEventListener(OPEN_PROVIDER_PICKER_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_PROVIDER_PICKER_EVENT, onOpen);
+  }, []);
 
   async function handleSelect(next: ProviderKind) {
     setOpen(false);
