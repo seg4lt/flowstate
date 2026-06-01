@@ -21,6 +21,7 @@
 import * as React from "react";
 import {
   Compartment,
+  EditorSelection,
   EditorState,
   Prec,
   type Extension,
@@ -75,6 +76,7 @@ import { imagePasteHandler } from "./lib/image-paste";
 // Reuse the same chrome-only theme the code editor uses so headings,
 // gutter, panels, and search panel all match.
 import { buildEditorTheme } from "@/components/code/editor-theme";
+import type { EditorOpenIntent } from "@/components/code/code-editor";
 
 export interface MarkdownEditorProps {
   /** Project-relative path of the open file. Drives `getDocDir`
@@ -107,6 +109,9 @@ export interface MarkdownEditorProps {
    *  the open document. The host invalidates the file-tree query so
    *  the new image shows up in the sidebar. */
   onImageSaved?: (relPath: string) => void;
+  /** One-shot focus / line navigation request from the host. */
+  openIntent?: EditorOpenIntent | null;
+  onOpenIntentConsumed?: (token: number) => void;
 }
 
 export function MarkdownEditor({
@@ -121,6 +126,8 @@ export function MarkdownEditor({
   onDirtyChange,
   onLinkOpen,
   onImageSaved,
+  openIntent = null,
+  onOpenIntentConsumed,
 }: MarkdownEditorProps): React.ReactElement {
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   const viewRef = React.useRef<EditorView | null>(null);
@@ -289,6 +296,23 @@ export function MarkdownEditor({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path]);
+
+  React.useEffect(() => {
+    const view = viewRef.current;
+    if (!view || !openIntent) return;
+
+    const rawLine = openIntent.lineNumber;
+    if (typeof rawLine === "number" && Number.isFinite(rawLine)) {
+      const lineNo = Math.max(1, Math.min(view.state.doc.lines, rawLine));
+      const line = view.state.doc.line(lineNo);
+      view.dispatch({
+        selection: EditorSelection.cursor(line.from),
+        effects: EditorView.scrollIntoView(line.from, { y: "center" }),
+      });
+    }
+    view.focus();
+    onOpenIntentConsumed?.(openIntent.token);
+  }, [openIntent?.token, onOpenIntentConsumed]);
 
   // Vim toggle reactivity.
   React.useEffect(() => {

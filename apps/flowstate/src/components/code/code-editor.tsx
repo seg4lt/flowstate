@@ -1,6 +1,7 @@
 import * as React from "react";
 import {
   Compartment,
+  EditorSelection,
   EditorState,
   Range,
   StateEffect,
@@ -404,6 +405,14 @@ export interface CodeEditorProps {
    *  caller cares about typing latency on huge buffers, throttle on
    *  their side before passing the callback in. */
   onChange?: (contents: string) => void;
+  /** One-shot focus / line navigation request from the host. */
+  openIntent?: EditorOpenIntent | null;
+  onOpenIntentConsumed?: (token: number) => void;
+}
+
+export interface EditorOpenIntent {
+  token: number;
+  lineNumber?: number;
 }
 
 export function CodeEditor({
@@ -418,6 +427,8 @@ export function CodeEditor({
   onSave,
   onDirtyChange,
   onChange,
+  openIntent = null,
+  onOpenIntentConsumed,
 }: CodeEditorProps): React.ReactElement {
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   const viewRef = React.useRef<EditorView | null>(null);
@@ -702,6 +713,23 @@ export function CodeEditor({
     // readOnly are reconfigured via the effects below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path]);
+
+  React.useEffect(() => {
+    const view = viewRef.current;
+    if (!view || !openIntent) return;
+
+    const rawLine = openIntent.lineNumber;
+    if (typeof rawLine === "number" && Number.isFinite(rawLine)) {
+      const lineNo = Math.max(1, Math.min(view.state.doc.lines, rawLine));
+      const line = view.state.doc.line(lineNo);
+      view.dispatch({
+        selection: EditorSelection.cursor(line.from),
+        effects: EditorView.scrollIntoView(line.from, { y: "center" }),
+      });
+    }
+    view.focus();
+    onOpenIntentConsumed?.(openIntent.token);
+  }, [openIntent?.token, onOpenIntentConsumed]);
 
   // Vim toggle reactivity. Exit insert mode first so toggling OFF
   // mid-INSERT doesn't leave the user in an inconsistent state.

@@ -170,6 +170,7 @@ export function SearchPalette({
   const fileSearchAbortRef = React.useRef<number>(0);
   const inputRef = React.useRef<HTMLInputElement | null>(null);
   const listRef = React.useRef<HTMLDivElement | null>(null);
+  const pickedRef = React.useRef(false);
 
   // ── reset on open ──────────────────────────────────────────────
   // Wipes per-session state so a stale query / blocks from the last
@@ -184,6 +185,7 @@ export function SearchPalette({
     setContentBlocks([]);
     setFileResults([]);
     setErrorMsg(null);
+    pickedRef.current = false;
     requestAnimationFrame(() => inputRef.current?.focus());
   }, [open, mode]);
 
@@ -418,6 +420,7 @@ export function SearchPalette({
   }
 
   function pickRow(pick: FlatResult) {
+    pickedRef.current = true;
     if (pick.kind === "file") {
       onPickFile(pick.path);
     } else {
@@ -445,6 +448,14 @@ export function SearchPalette({
         onOpenAutoFocus={(e) => {
           // Yield focus management to our own rAF-driven focus(); see
           // the reset-on-open effect.
+          e.preventDefault();
+        }}
+        onCloseAutoFocus={(e) => {
+          if (!pickedRef.current) return;
+          pickedRef.current = false;
+          // Picker selections focus the opened editor explicitly.
+          // Prevent Radix from restoring focus to the element that
+          // opened the palette after our host has switched tabs.
           e.preventDefault();
         }}
       >

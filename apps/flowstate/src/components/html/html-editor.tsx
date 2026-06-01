@@ -48,6 +48,7 @@
 import * as React from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { CodeEditor } from "@/components/code/code-editor";
+import type { EditorOpenIntent } from "@/components/code/code-editor";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -74,6 +75,9 @@ export interface HtmlEditorProps {
   onSave: (contents: string) => Promise<void>;
   /** Dirty-state callback. Forwarded. */
   onDirtyChange: (dirty: boolean) => void;
+  /** One-shot focus / line navigation request from the host. */
+  openIntent?: EditorOpenIntent | null;
+  onOpenIntentConsumed?: (token: number) => void;
 }
 
 type Mode = "code" | "preview";
@@ -177,6 +181,8 @@ export function HtmlEditor({
   sessionId = null,
   onSave,
   onDirtyChange,
+  openIntent = null,
+  onOpenIntentConsumed,
 }: HtmlEditorProps): React.ReactElement {
   const [mode, setMode] = React.useState<Mode>("code");
 
@@ -212,6 +218,11 @@ export function HtmlEditor({
   React.useEffect(() => {
     modeRef.current = mode;
   }, [mode]);
+
+  React.useEffect(() => {
+    if (openIntent?.lineNumber == null) return;
+    setMode("code");
+  }, [openIntent?.token, openIntent?.lineNumber]);
 
   const handleChange = React.useCallback((contents: string) => {
     liveContentRef.current = contents;
@@ -259,6 +270,8 @@ export function HtmlEditor({
           onSave={onSave}
           onDirtyChange={onDirtyChange}
           onChange={handleChange}
+          openIntent={openIntent}
+          onOpenIntentConsumed={onOpenIntentConsumed}
         />
       </div>
       <div className={cn("min-h-0 min-w-0 flex-1", mode === "preview" ? "flex flex-col" : "hidden")}>

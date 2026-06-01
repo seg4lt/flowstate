@@ -64,6 +64,7 @@ import {
   type PaneIndex,
   type Pane as PaneState,
 } from "./use-editor-tabs";
+import type { EditorOpenIntent } from "./code-editor";
 import { useEnsurePierrePoolActive } from "@/lib/pierre-pool-controller";
 
 // CM6 editor module is dynamic-imported so the editor chunk
@@ -425,6 +426,15 @@ export function CodeView(props: CodeViewProps) {
   // opened tabs is instant (no re-fetch flash).
   const tabs = useEditorTabs(projectPath, files);
   const layout = tabs.layout;
+  const nextOpenIntentTokenRef = React.useRef(0);
+  const [editorOpenIntent, setEditorOpenIntent] = React.useState<
+    (EditorOpenIntent & { path: string }) | null
+  >(null);
+  const handleOpenIntentConsumed = React.useCallback((token: number) => {
+    setEditorOpenIntent((current) =>
+      current?.token === token ? null : current,
+    );
+  }, []);
 
   // Per-path content cache. Kept in refs so that async fetches can
   // mutate without stomping the render cycle, with a bumpable
@@ -1515,7 +1525,12 @@ export function CodeView(props: CodeViewProps) {
             projectPath={projectPath}
             files={files}
             indexing={indexing}
-            onPickFile={(path) => {
+            onPickFile={(path, lineNumber) => {
+              setEditorOpenIntent({
+                path,
+                lineNumber,
+                token: ++nextOpenIntentTokenRef.current,
+              });
               tabs.openFile(path);
               setMultibufferOverride(false);
               setQuery("");
@@ -1562,6 +1577,12 @@ export function CodeView(props: CodeViewProps) {
                     filesError={filesError}
                     hasProject={projectPath !== null}
                     projectPath={projectPath}
+                    openIntent={
+                      editorOpenIntent?.path === layout.panes[0]!.activePath
+                        ? editorOpenIntent
+                        : null
+                    }
+                    onOpenIntentConsumed={handleOpenIntentConsumed}
                     onActivate={(p) => {
                       tabs.activateTab(p, 0);
                       setMultibufferOverride(false);
@@ -1606,6 +1627,12 @@ export function CodeView(props: CodeViewProps) {
                       filesError={filesError}
                       hasProject={projectPath !== null}
                       projectPath={projectPath}
+                      openIntent={
+                        editorOpenIntent?.path === layout.panes[1]!.activePath
+                          ? editorOpenIntent
+                          : null
+                      }
+                      onOpenIntentConsumed={handleOpenIntentConsumed}
                       onActivate={(p) => {
                         tabs.activateTab(p, 1);
                         setMultibufferOverride(false);
@@ -1823,6 +1850,9 @@ interface TabPaneViewProps {
   /** Project root, threaded through so the editor can call
    *  `getGitDiffFile(projectPath, path)` when git mode is on. */
   projectPath: string | null;
+  /** One-shot focus / line navigation request for this pane's active file. */
+  openIntent: EditorOpenIntent | null;
+  onOpenIntentConsumed: (token: number) => void;
   onActivate: (path: string) => void;
   onClose: (path: string) => void;
   onFocus: () => void;
@@ -1874,6 +1904,8 @@ function TabPaneView({
   filesError,
   hasProject,
   projectPath,
+  openIntent,
+  onOpenIntentConsumed,
   onActivate,
   onClose,
   onFocus,
@@ -1956,6 +1988,8 @@ function TabPaneView({
           filesError={filesError}
           hasProject={hasProject}
           projectPath={projectPath}
+          openIntent={openIntent}
+          onOpenIntentConsumed={onOpenIntentConsumed}
           sessionId={sessionId}
           vimEnabled={vimEnabled}
           gitModeEnabled={gitModeEnabled}
@@ -1980,6 +2014,9 @@ interface CodeViewBodyProps {
   /** Project root, threaded through so the editor can resolve git
    *  diff content via `getGitDiffFile(projectPath, path)`. */
   projectPath: string | null;
+  /** One-shot focus / line navigation request from a picker selection. */
+  openIntent: EditorOpenIntent | null;
+  onOpenIntentConsumed: (token: number) => void;
   /** Forwarded to DiffCommentOverlay — hover "+" only works when we
    *  have a chat session to attach comments to. */
   sessionId: string | null;
@@ -2011,6 +2048,8 @@ const CodeViewBody = React.memo(function CodeViewBody({
   filesError,
   hasProject,
   projectPath,
+  openIntent,
+  onOpenIntentConsumed,
   sessionId,
   vimEnabled,
   gitModeEnabled,
@@ -2134,6 +2173,8 @@ const CodeViewBody = React.memo(function CodeViewBody({
               onDirtyChange={onDirtyChange}
               onLinkOpen={onOpenFile}
               onImageSaved={onImageSaved}
+              openIntent={openIntent}
+              onOpenIntentConsumed={onOpenIntentConsumed}
             />
           ) : editorKind === "excalidraw" ? (
             <LazyExcalidrawEditor
@@ -2165,6 +2206,8 @@ const CodeViewBody = React.memo(function CodeViewBody({
               sessionId={sessionId}
               onSave={onSave}
               onDirtyChange={onDirtyChange}
+              openIntent={openIntent}
+              onOpenIntentConsumed={onOpenIntentConsumed}
             />
           ) : (
             <LazyCodeEditor
@@ -2178,6 +2221,8 @@ const CodeViewBody = React.memo(function CodeViewBody({
               sessionId={sessionId}
               onSave={onSave}
               onDirtyChange={onDirtyChange}
+              openIntent={openIntent}
+              onOpenIntentConsumed={onOpenIntentConsumed}
             />
           )}
         </React.Suspense>
