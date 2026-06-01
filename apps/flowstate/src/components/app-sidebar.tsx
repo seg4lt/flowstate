@@ -212,8 +212,13 @@ export function AppSidebar() {
 }
 
 function AppSidebarBody() {
-  const { state, send, createProject, reorderProjects, reorderSessions } =
-    useApp();
+  const {
+    state,
+    send,
+    createProject,
+    reorderProjects,
+    reorderSessionsAtPositions,
+  } = useApp();
   const { state: termState, dispatch: termDispatch } = useTerminal();
   const navigate = useNavigate();
   const location = useLocation();
@@ -609,6 +614,22 @@ function AppSidebarBody() {
     | { kind: "session"; session: SessionSummary }
     | { kind: "terminal"; terminal: TerminalThread };
 
+  const terminalSortableId = (terminalId: string) => `terminal:${terminalId}`;
+  const rowSortableId = (row: SidebarThreadRow): string =>
+    row.kind === "session"
+      ? row.session.sessionId
+      : terminalSortableId(row.terminal.id);
+  const threadDragTitle = (sortableId: string): string => {
+    if (sortableId.startsWith("terminal:")) {
+      const terminalId = sortableId.slice("terminal:".length);
+      return (
+        termState.terminalThreads.find((thread) => thread.id === terminalId)
+          ?.title || "Terminal"
+      );
+    }
+    return state.sessionDisplay.get(sortableId)?.title || "New thread";
+  };
+
   function terminalRowsForProject(projectKey: string): TerminalThread[] {
     return termState.terminalThreads.filter((t) => {
       const effectiveKey =
@@ -641,14 +662,27 @@ function AppSidebarBody() {
       if (a.kind === "session" && b.kind === "session") {
         return compareSessionsForGroup(a.session, b.session, state.sessionDisplay);
       }
+      const at =
+        a.kind === "session"
+          ? new Date(a.session.createdAt).getTime()
+          : new Date(a.terminal.createdAt).getTime();
+      const bt =
+        b.kind === "session"
+          ? new Date(b.session.createdAt).getTime()
+          : new Date(b.terminal.createdAt).getTime();
+      if (at !== bt) return bt - at;
       if (a.kind === "terminal" && b.kind === "session") {
-        return a.terminal.replacedSessionId === b.session.sessionId ? 0 : 1;
+        return a.terminal.replacedSessionId === b.session.sessionId
+          ? 0
+          : a.terminal.id.localeCompare(b.session.sessionId);
       }
       if (a.kind === "session" && b.kind === "terminal") {
-        return b.terminal.replacedSessionId === a.session.sessionId ? 0 : -1;
+        return b.terminal.replacedSessionId === a.session.sessionId
+          ? 0
+          : a.session.sessionId.localeCompare(b.terminal.id);
       }
       if (a.kind === "session" || b.kind === "session") return 0;
-      return a.terminal.title.localeCompare(b.terminal.title);
+      return a.terminal.id.localeCompare(b.terminal.id);
     });
   }
 
@@ -670,6 +704,22 @@ function AppSidebarBody() {
       return group ? group.sessions.map((s) => s.sessionId) : [];
     }
     return (sessionsByProject.get(groupId) ?? []).map((s) => s.sessionId);
+  }
+
+  function orderedThreadRowIdsForGroup(groupId: string): string[] {
+    if (groupId === GENERAL_GROUP_ID) {
+      return mergedThreadRows(
+        unassigned,
+        terminalRowsForProject(NO_PROJECT_KEY),
+      ).map(rowSortableId);
+    }
+    if (groupId.startsWith("archived:")) {
+      return orderedSessionIdsForGroup(groupId);
+    }
+    return mergedThreadRows(
+      sessionsByProject.get(groupId) ?? [],
+      terminalRowsForProject(groupId),
+    ).map(rowSortableId);
   }
 
   // Unified drag handlers for the single top-level DndContext that
@@ -711,7 +761,7 @@ function AppSidebarBody() {
       // mid-drag.
       if (!fromGroup || fromGroup !== toGroup) return;
 
-      const groupOrder = orderedSessionIdsForGroup(fromGroup);
+      const groupOrder = orderedThreadRowIdsForGroup(fromGroup);
       const from = groupOrder.indexOf(String(active.id));
       const to = groupOrder.indexOf(String(over.id));
       if (from < 0 || to < 0) return;
@@ -719,7 +769,21 @@ function AppSidebarBody() {
       // handleProjectDragEnd; per-session dispatches inside
       // reorderSessions land synchronously so the visual reorder
       // doesn't block on the Tauri writes.
-      void reorderSessions(arrayMove(groupOrder, from, to));
+      const reordered = arrayMove(groupOrder, from, to);
+      const sessionOrders: { sessionId: string; sortOrder: number }[] = [];
+      const terminalOrders: Record<string, number> = {};
+      reordered.forEach((id, index) => {
+        if (id.startsWith("terminal:")) {
+          terminalOrders[id.slice("terminal:".length)] = index;
+        } else {
+          sessionOrders.push({ sessionId: id, sortOrder: index });
+        }
+      });
+      termDispatch({
+        type: "set_terminal_thread_sort_orders",
+        orders: terminalOrders,
+      });
+      void reorderSessionsAtPositions(sessionOrders);
     }
   }
 
@@ -850,7 +914,10 @@ function AppSidebarBody() {
                   <CollapsibleContent>
                     <SidebarMenuSub>
                       <SortableContext
-                        items={unassigned.map((s) => s.sessionId)}
+                        items={mergedThreadRows(
+                          unassigned,
+                          terminalRowsForProject(NO_PROJECT_KEY),
+                        ).map(rowSortableId)}
                         strategy={verticalListSortingStrategy}
                       >
                         {mergedThreadRows(
@@ -863,23 +930,28 @@ function AppSidebarBody() {
                               location.pathname === `/terminal/${thread.id}`;
                             const wt = terminalWorktreeInfo(thread.projectKey);
                             return (
-                              <TerminalItem
+                              <SortableThread
                                 key={thread.id}
-                                title={thread.title}
-                                notification={thread.notification}
-                                agentSessionId={thread.agentSessionId}
-                                isActive={isActive}
-                                worktreeBranch={wt.branch}
-                                worktreePath={wt.path}
-                                onClick={() => handleTerminalClick(thread.id)}
-                                onRename={(title) =>
-                                  handleTerminalRename(thread.id, title)
-                                }
-                                onArchive={() =>
-                                  void handleTerminalArchive(thread)
-                                }
-                                onClose={() => handleTerminalClose(thread.id)}
-                              />
+                                id={terminalSortableId(thread.id)}
+                                groupId={GENERAL_GROUP_ID}
+                              >
+                                <TerminalItem
+                                  title={thread.title}
+                                  notification={thread.notification}
+                                  agentSessionId={thread.agentSessionId}
+                                  isActive={isActive}
+                                  worktreeBranch={wt.branch}
+                                  worktreePath={wt.path}
+                                  onClick={() => handleTerminalClick(thread.id)}
+                                  onRename={(title) =>
+                                    handleTerminalRename(thread.id, title)
+                                  }
+                                  onArchive={() =>
+                                    void handleTerminalArchive(thread)
+                                  }
+                                  onClose={() => handleTerminalClose(thread.id)}
+                                />
+                              </SortableThread>
                             );
                           }
                           const session = row.session;
@@ -998,7 +1070,10 @@ function AppSidebarBody() {
                           <CollapsibleContent>
                             <SidebarMenuSub>
                               <SortableContext
-                                items={threads.map((s) => s.sessionId)}
+                                items={mergedThreadRows(
+                                  threads,
+                                  terminalRowsForProject(project.projectId),
+                                ).map(rowSortableId)}
                                 strategy={verticalListSortingStrategy}
                               >
                                 {mergedThreadRows(
@@ -1014,27 +1089,35 @@ function AppSidebarBody() {
                                       thread.projectKey,
                                     );
                                     return (
-                                      <TerminalItem
+                                      <SortableThread
                                         key={thread.id}
-                                        title={thread.title}
-                                        notification={thread.notification}
-                                        agentSessionId={thread.agentSessionId}
-                                        isActive={isActive}
-                                        worktreeBranch={wt.branch}
-                                        worktreePath={wt.path}
-                                        onClick={() =>
-                                          handleTerminalClick(thread.id)
-                                        }
-                                        onRename={(title) =>
-                                          handleTerminalRename(thread.id, title)
-                                        }
-                                        onArchive={() =>
-                                          void handleTerminalArchive(thread)
-                                        }
-                                        onClose={() =>
-                                          handleTerminalClose(thread.id)
-                                        }
-                                      />
+                                        id={terminalSortableId(thread.id)}
+                                        groupId={project.projectId}
+                                      >
+                                        <TerminalItem
+                                          title={thread.title}
+                                          notification={thread.notification}
+                                          agentSessionId={thread.agentSessionId}
+                                          isActive={isActive}
+                                          worktreeBranch={wt.branch}
+                                          worktreePath={wt.path}
+                                          onClick={() =>
+                                            handleTerminalClick(thread.id)
+                                          }
+                                          onRename={(title) =>
+                                            handleTerminalRename(
+                                              thread.id,
+                                              title,
+                                            )
+                                          }
+                                          onArchive={() =>
+                                            void handleTerminalArchive(thread)
+                                          }
+                                          onClose={() =>
+                                            handleTerminalClose(thread.id)
+                                          }
+                                        />
+                                      </SortableThread>
                                     );
                                   }
                                   const session = row.session;
@@ -1319,8 +1402,7 @@ function AppSidebarBody() {
                 ) : activeThreadId ? (
                   <div className="pointer-events-none flex items-center gap-2 rounded-md border border-sidebar-border bg-sidebar px-3 py-1.5 text-xs shadow-lg">
                     <span className="max-w-[200px] truncate">
-                      {state.sessionDisplay.get(activeThreadId)?.title ||
-                        "New thread"}
+                      {threadDragTitle(activeThreadId)}
                     </span>
                   </div>
                 ) : null}

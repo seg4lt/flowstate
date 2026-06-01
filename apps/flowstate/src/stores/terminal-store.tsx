@@ -51,6 +51,8 @@ export interface TerminalTab {
  *  threads, and are closed by the user (not pruned by project). */
 export interface TerminalThread {
   id: string;
+  /** Stable creation timestamp used for initial sidebar ordering. */
+  createdAt: string;
   /** Runtime PTY id backing this terminal, once the renderer has attached. */
   ptyId?: string;
   /** Project this terminal was opened in, or NO_PROJECT_KEY for General. */
@@ -131,7 +133,8 @@ type TerminalAction =
   | { type: "set_terminal_thread_pty_id"; id: string; ptyId: string | null }
   | { type: "set_terminal_thread_title"; id: string; title: string }
   | { type: "rename_terminal_thread"; id: string; title: string }
-  | { type: "set_terminal_thread_notification"; id: string; notification: TerminalNotification };
+  | { type: "set_terminal_thread_notification"; id: string; notification: TerminalNotification }
+  | { type: "set_terminal_thread_sort_orders"; orders: Record<string, number> };
 
 const DOCK_OPEN_KEY = "flowstate:terminal-dock-open";
 const DOCK_HEIGHT_KEY = "flowstate:terminal-dock-height";
@@ -159,6 +162,11 @@ function readTerminalThreads(): TerminalThread[] {
       return [
         {
           id: item.id,
+          createdAt:
+            typeof item.createdAt === "string" &&
+            !Number.isNaN(new Date(item.createdAt).getTime())
+              ? item.createdAt
+              : new Date(0).toISOString(),
           projectKey: item.projectKey,
           cwd: item.cwd,
           title: typeof item.title === "string" && item.title.trim()
@@ -459,6 +467,7 @@ function terminalReducer(
       }
       const thread: TerminalThread = {
         id: action.id,
+        createdAt: new Date().toISOString(),
         projectKey: action.projectKey,
         cwd: action.cwd,
         title: action.title,
@@ -527,6 +536,15 @@ function terminalReducer(
           t.id === action.id ? { ...t, notification: action.notification } : t,
         ),
       };
+    case "set_terminal_thread_sort_orders":
+      return {
+        ...state,
+        terminalThreads: state.terminalThreads.map((t) =>
+          Object.prototype.hasOwnProperty.call(action.orders, t.id)
+            ? { ...t, sortOrder: action.orders[t.id] }
+            : t,
+        ),
+      };
     default:
       return state;
   }
@@ -573,6 +591,7 @@ export function TerminalProvider({ children }: { children: React.ReactNode }) {
           state.terminalThreads.map(
             ({
               id,
+              createdAt,
               projectKey,
               cwd,
               title,
@@ -582,6 +601,7 @@ export function TerminalProvider({ children }: { children: React.ReactNode }) {
               agentSessionId,
             }) => ({
               id,
+              createdAt,
               projectKey,
               cwd,
               title,

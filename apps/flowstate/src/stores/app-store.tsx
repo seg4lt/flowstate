@@ -1360,6 +1360,11 @@ interface AppContextValue {
    *  or care which group the ids belong to; the caller is responsible
    *  for not mixing groups in a single call. */
   reorderSessions: (orderedSessionIds: string[]) => Promise<void>;
+  /** Persist explicit sort_order values for sessions in a mixed
+   *  sidebar group that also contains local terminal rows. */
+  reorderSessionsAtPositions: (
+    sessionOrders: { sessionId: string; sortOrder: number }[],
+  ) => Promise<void>;
   /** Create a project via the SDK (path only) and immediately write
    *  the display name into the app-side store. Resolves once both
    *  the SDK row and the app-side display row exist; returns the
@@ -2082,6 +2087,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
+  const reorderSessionsAtPositions = React.useCallback(
+    async (sessionOrders: { sessionId: string; sortOrder: number }[]) => {
+      await Promise.all(
+        sessionOrders.map(async ({ sessionId, sortOrder }) => {
+          const existing = stateRef.current.sessionDisplay.get(sessionId);
+          if (existing?.sortOrder === sortOrder) return;
+          const display: SessionDisplay = {
+            title: existing?.title ?? null,
+            lastTurnPreview: existing?.lastTurnPreview ?? null,
+            sortOrder,
+          };
+          await setSessionDisplay(sessionId, display);
+          dispatchRef.current({
+            type: "set_session_display",
+            sessionId,
+            display,
+          });
+        }),
+      );
+    },
+    [],
+  );
+
   const createProject = React.useCallback(
     async (
       path: string,
@@ -2428,6 +2456,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       renameProject,
       reorderProjects,
       reorderSessions,
+      reorderSessionsAtPositions,
       createProject,
       updateSessionPreview,
       deleteSessionDisplayLocal,
@@ -2443,6 +2472,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       renameProject,
       reorderProjects,
       reorderSessions,
+      reorderSessionsAtPositions,
       createProject,
       updateSessionPreview,
       deleteSessionDisplayLocal,
