@@ -50,6 +50,7 @@ import {
 import { rankFileMatches } from "@/lib/mention-utils";
 import { useTheme } from "@/hooks/use-theme";
 import { useEditorPrefs } from "@/hooks/use-editor-prefs";
+import { useDiffRefreshScheduler } from "@/hooks/useDiffRefreshScheduler";
 import { toast } from "@/hooks/use-toast";
 import { hashContent } from "@/lib/content-hash";
 import { FileTree } from "./file-tree";
@@ -98,6 +99,13 @@ const LazyHtmlEditor = React.lazy(() => import("../html/html-editor"));
 // the initial paint cost on huge files is wasteful — better to
 // surface a banner and let the user pick another tool.
 const MAX_EDITABLE_BYTES = 10 * 1024 * 1024;
+
+interface ExternalChangePrompt {
+  path: string;
+  panes: PaneIndex[];
+  contents: string;
+  cacheKey: string;
+}
 
 // Read-only editor view: file tree + Cmd+P / content search picker
 // + single-file viewer. Layout:
@@ -353,7 +361,7 @@ export function CodeView(props: CodeViewProps) {
   const filesError = filesQuery.error ? String(filesQuery.error) : null;
 
   // Manual file-tree refresh state. The query client and tick are
-  // declared here next to filesQuery; the actual `refreshFileTree`
+  // declared here next to filesQuery; the actual refresh callback
   // callback is defined further down (after `gitModeEnabled` is in
   // scope) so its mode-aware branch can read that flag without
   // hitting a temporal-dead-zone error.
@@ -456,6 +464,9 @@ export function CodeView(props: CodeViewProps) {
   const [fileErrors, setFileErrors] = React.useState<Map<string, string>>(
     () => new Map(),
   );
+  const [externalChangePrompt, setExternalChangePrompt] =
+    React.useState<ExternalChangePrompt | null>(null);
+  const ignoredExternalChangesRef = React.useRef<Set<string>>(new Set());
 
   // When the user clicks "Back to N matches" while a tab is active,
   // we temporarily show the multibuffer in the focused pane even
@@ -491,27 +502,9 @@ export function CodeView(props: CodeViewProps) {
     gitModeEnabled,
     setGitModeEnabled,
   } = useEditorPrefs(sessionId);
+  const [gitDiffRefreshTick, setGitDiffRefreshTick] = React.useState(0);
 
-  // Manual file-tree refresh, wired to the FILES/Changed header
-  // button. We hold the documented "no automatic refetches" contract
-  // on `projectFilesQueryOptions` and `directoryQueryOptions` — a
-  // click here is the explicit user signal those queries are gated
-  // on. Branches by mode:
-  //
-  //   * Files mode: invalidate the flat project-files list AND every
-  //     cached `directory` listing for this project so new files
-  //     created on disk show up in the tree, whether the user is
-  //     viewing the root or has subfolders expanded.
-  //   * Git mode: bump `treeRefreshTick`, forwarded into
-  //     ChangedFilesList → useStreamedGitDiffSummary's `refreshTick`
-  //     knob. Bumping it tears down the git subprocess and restarts
-  //     the status/numstat stream while keeping the previous list
-  //     visible until phase 1 lands (no flash to empty).
-  const refreshFileTree = React.useCallback(() => {
-    if (gitModeEnabled) {
-      setTreeRefreshTick((t) => t + 1);
-      return;
-    }
+  const invalidateCodeFileQueries = React.useCallback(() => {
     if (!projectPath) return;
     void queryClient.invalidateQueries({
       queryKey: ["code", "project-files", projectPath],
@@ -531,7 +524,81 @@ export function CodeView(props: CodeViewProps) {
         );
       },
     });
-  }, [gitModeEnabled, projectPath, queryClient]);
+  }, [projectPath, queryClient]);
+
+  const refreshOpenTextFiles = React.useCallback(async () => {
+    if (!projectPath) return;
+
+    const open = new Map<string, { dirtyPanes: Set<PaneIndex> }>();
+    for (const [idx, pane] of layout.panes.entries()) {
+      const paneIdx = idx as PaneIndex;
+      for (const tab of pane.tabs) {
+        const editorKind = getEditorKind(tab.path);
+        if (editorKind === "excalidraw") continue;
+        const entry = open.get(tab.path) ?? { dirtyPanes: new Set<PaneIndex>() };
+        if (tab.dirty === true) entry.dirtyPanes.add(paneIdx);
+        open.set(tab.path, entry);
+      }
+    }
+    if (open.size === 0) return;
+
+    let cacheChanged = false;
+    for (const [path, info] of open) {
+      try {
+        const contents = await readProjectFile(projectPath, path);
+        const cacheKey = `${path}::${hashContent(contents)}`;
+        const current = fileCacheRef.current.get(path);
+        if (current?.cacheKey === cacheKey) {
+          ignoredExternalChangesRef.current.delete(`${path}::${cacheKey}`);
+          continue;
+        }
+
+        if (info.dirtyPanes.size > 0) {
+          const ignoredKey = `${path}::${cacheKey}`;
+          if (
+            !ignoredExternalChangesRef.current.has(ignoredKey) &&
+            externalChangePrompt === null
+          ) {
+            setExternalChangePrompt({
+              path,
+              panes: Array.from(info.dirtyPanes),
+              contents,
+              cacheKey,
+            });
+          }
+          continue;
+        }
+
+        fileCacheRef.current.set(path, { path, contents, cacheKey });
+        ignoredExternalChangesRef.current.delete(`${path}::${cacheKey}`);
+        cacheChanged = true;
+      } catch (err) {
+        setFileErrors((prev) => {
+          const next = new Map(prev);
+          next.set(path, String(err));
+          return next;
+        });
+        cacheChanged = true;
+      }
+    }
+
+    if (cacheChanged) setCacheVersion((v) => v + 1);
+  }, [externalChangePrompt, layout.panes, projectPath]);
+
+  // One refresh path for manual clicks, fs-watch events, and
+  // focus/visibility backstops: update tree data, changed-files
+  // streams, open file buffers, and per-editor git decorations.
+  const refreshCodeView = React.useCallback(() => {
+    invalidateCodeFileQueries();
+    setTreeRefreshTick((t) => t + 1);
+    setGitDiffRefreshTick((t) => t + 1);
+    void refreshOpenTextFiles();
+  }, [invalidateCodeFileQueries, refreshOpenTextFiles]);
+
+  useDiffRefreshScheduler(refreshCodeView, {
+    path: projectPath,
+    enabled: projectPath !== null,
+  });
 
   // ─── file-tree mutation hooks ────────────────────────────────
   // The /code file tree creates / renames / moves / trashes files
@@ -797,6 +864,8 @@ export function CodeView(props: CodeViewProps) {
     setHighlightedIndex(0);
     setContentBlocks([]);
     setContentSearchError(null);
+    setExternalChangePrompt(null);
+    ignoredExternalChangesRef.current.clear();
   }, [projectPath]);
 
   // ─── filename filter (client-side, instant) ─────────────────
@@ -1146,6 +1215,37 @@ export function CodeView(props: CodeViewProps) {
     },
     [tabs],
   );
+
+  const reloadExternalChange = React.useCallback(() => {
+    if (!externalChangePrompt) return;
+    fileCacheRef.current.set(externalChangePrompt.path, {
+      path: externalChangePrompt.path,
+      contents: externalChangePrompt.contents,
+      cacheKey: externalChangePrompt.cacheKey,
+    });
+    for (const pane of externalChangePrompt.panes) {
+      tabs.setTabDirty(externalChangePrompt.path, pane, false);
+    }
+    ignoredExternalChangesRef.current.delete(
+      `${externalChangePrompt.path}::${externalChangePrompt.cacheKey}`,
+    );
+    setFileErrors((prev) => {
+      if (!prev.has(externalChangePrompt.path)) return prev;
+      const next = new Map(prev);
+      next.delete(externalChangePrompt.path);
+      return next;
+    });
+    setExternalChangePrompt(null);
+    setCacheVersion((v) => v + 1);
+  }, [externalChangePrompt, tabs]);
+
+  const keepExternalChangeLocalEdits = React.useCallback(() => {
+    if (!externalChangePrompt) return;
+    ignoredExternalChangesRef.current.add(
+      `${externalChangePrompt.path}::${externalChangePrompt.cacheKey}`,
+    );
+    setExternalChangePrompt(null);
+  }, [externalChangePrompt]);
 
   // ── markdown editor: link follow + image-paste cache invalidation ──
   //
@@ -1597,6 +1697,7 @@ export function CodeView(props: CodeViewProps) {
                     sessionId={sessionId ?? null}
                     vimEnabled={vimEnabled}
                     gitModeEnabled={gitModeEnabled}
+                    gitDiffRefreshTick={gitDiffRefreshTick}
                     onSaveFile={handleSaveFile}
                     onDirtyChangeFile={handleDirtyChange}
                     projectFiles={files}
@@ -1645,6 +1746,7 @@ export function CodeView(props: CodeViewProps) {
                       sessionId={sessionId ?? null}
                       vimEnabled={vimEnabled}
                       gitModeEnabled={gitModeEnabled}
+                      gitDiffRefreshTick={gitDiffRefreshTick}
                       onSaveFile={handleSaveFile}
                       onDirtyChangeFile={handleDirtyChange}
                       projectFiles={files}
@@ -1722,14 +1824,14 @@ export function CodeView(props: CodeViewProps) {
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  onClick={refreshFileTree}
+                  onClick={refreshCodeView}
                   disabled={!projectPath || filesLoading}
                   title={
                     gitModeEnabled
-                      ? "Refresh changed-files list"
-                      : "Refresh file tree"
+                      ? "Refresh files and git status"
+                      : "Refresh file tree and open files"
                   }
-                  aria-label="Refresh file tree"
+                  aria-label="Refresh files"
                 >
                   <RefreshCw
                     className={cn(
@@ -1781,6 +1883,31 @@ export function CodeView(props: CodeViewProps) {
           )}
         </aside>
       </div>
+      <Dialog
+        open={externalChangePrompt !== null}
+        onOpenChange={(open) => {
+          if (!open) keepExternalChangeLocalEdits();
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>File changed on disk</DialogTitle>
+            <DialogDescription>
+              {externalChangePrompt
+                ? `${externalChangePrompt.path} changed outside Flowstate while you have unsaved edits. Reloading will discard your local edits in this tab.`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={keepExternalChangeLocalEdits}>
+              Keep editing
+            </Button>
+            <Button variant="destructive" onClick={reloadExternalChange}>
+              Reload file
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={confirmClose !== null}
         onOpenChange={(open) => {
@@ -1866,6 +1993,7 @@ interface TabPaneViewProps {
    *  Soft-wrap is hardcoded on inside CodeEditor — no prop needed. */
   vimEnabled: boolean;
   gitModeEnabled: boolean;
+  gitDiffRefreshTick: number;
   /** Save handler — bubbles all the way up to CodeView's
    *  `handleSaveFile` which writes the file via Tauri and updates
    *  the file cache + tab dirty bit. Accepts string for the regular
@@ -1915,6 +2043,7 @@ function TabPaneView({
   sessionId,
   vimEnabled,
   gitModeEnabled,
+  gitDiffRefreshTick,
   onSaveFile,
   onDirtyChangeFile,
   projectFiles,
@@ -1993,6 +2122,7 @@ function TabPaneView({
           sessionId={sessionId}
           vimEnabled={vimEnabled}
           gitModeEnabled={gitModeEnabled}
+          gitDiffRefreshTick={gitDiffRefreshTick}
           projectFiles={projectFiles}
           onSave={handleSave}
           onDirtyChange={handleDirty}
@@ -2022,6 +2152,7 @@ interface CodeViewBodyProps {
   sessionId: string | null;
   vimEnabled: boolean;
   gitModeEnabled: boolean;
+  gitDiffRefreshTick: number;
   /** Project file index — fed into the markdown editor's link-path
    *  autocomplete so suggestions come from the same source the
    *  Cmd+P picker uses. */
@@ -2053,6 +2184,7 @@ const CodeViewBody = React.memo(function CodeViewBody({
   sessionId,
   vimEnabled,
   gitModeEnabled,
+  gitDiffRefreshTick,
   projectFiles,
   onSave,
   onDirtyChange,
@@ -2162,7 +2294,7 @@ const CodeViewBody = React.memo(function CodeViewBody({
         >
           {editorKind === "markdown" ? (
             <LazyMarkdownEditor
-              key={loadedFile.path}
+              key={`${loadedFile.path}::${loadedFile.cacheKey}`}
               path={loadedFile.path}
               projectPath={projectPath}
               initialContent={loadedFile.contents}
@@ -2196,12 +2328,13 @@ const CodeViewBody = React.memo(function CodeViewBody({
             />
           ) : editorKind === "html" ? (
             <LazyHtmlEditor
-              key={loadedFile.path}
+              key={`${loadedFile.path}::${loadedFile.cacheKey}`}
               path={loadedFile.path}
               initialContent={loadedFile.contents}
               theme={resolvedTheme}
               vimEnabled={vimEnabled}
               gitModeEnabled={gitModeEnabled}
+              gitDiffRefreshTick={gitDiffRefreshTick}
               projectPath={projectPath}
               sessionId={sessionId}
               onSave={onSave}
@@ -2211,12 +2344,13 @@ const CodeViewBody = React.memo(function CodeViewBody({
             />
           ) : (
             <LazyCodeEditor
-              key={loadedFile.path}
+              key={`${loadedFile.path}::${loadedFile.cacheKey}`}
               path={loadedFile.path}
               initialContent={loadedFile.contents}
               theme={resolvedTheme}
               vimEnabled={vimEnabled}
               gitModeEnabled={gitModeEnabled}
+              gitDiffRefreshTick={gitDiffRefreshTick}
               projectPath={projectPath}
               sessionId={sessionId}
               onSave={onSave}

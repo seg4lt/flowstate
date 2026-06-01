@@ -66,6 +66,8 @@ export interface HtmlEditorProps {
   vimEnabled: boolean;
   /** Whether git diff mode is on. Forwarded. */
   gitModeEnabled?: boolean;
+  /** Bump to force the inner code editor to refresh git decorations. */
+  gitDiffRefreshTick?: number;
   /** Project root for git-diff fetch + asset resolution. Forwarded. */
   projectPath?: string | null;
   /** Active chat session id for the line-comment affordance.
@@ -177,6 +179,7 @@ export function HtmlEditor({
   theme,
   vimEnabled,
   gitModeEnabled = false,
+  gitDiffRefreshTick = 0,
   projectPath = null,
   sessionId = null,
   onSave,
@@ -265,6 +268,7 @@ export function HtmlEditor({
           theme={theme}
           vimEnabled={vimEnabled}
           gitModeEnabled={gitModeEnabled}
+          gitDiffRefreshTick={gitDiffRefreshTick}
           projectPath={projectPath}
           sessionId={sessionId}
           onSave={onSave}

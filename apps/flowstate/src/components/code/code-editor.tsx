@@ -372,11 +372,13 @@ export interface CodeEditorProps {
   vimEnabled: boolean;
   /** Whether git mode is on. When true and `projectPath` is set,
    *  the editor fetches the {before, after} pair for the open file
-   *  via `getGitDiffFile` once on mount and paints gutter +
-   *  line-bg markers for added / modified lines. Recomputes only
-   *  on file open — not per keystroke. Reconfigures via Compartment
-   *  so flipping it off has zero overhead. */
+   *  via `getGitDiffFile` and paints gutter + line-bg markers for
+   *  added / modified lines. Recomputes on file open, mode flip,
+   *  and explicit refresh — not per keystroke. Reconfigures via
+   *  Compartment so flipping it off has zero overhead. */
   gitModeEnabled?: boolean;
+  /** Bump to force a fresh `getGitDiffFile` snapshot. */
+  gitDiffRefreshTick?: number;
   /** Project root for `getGitDiffFile`. Required when
    *  `gitModeEnabled` is true; ignored otherwise. */
   projectPath?: string | null;
@@ -421,6 +423,7 @@ export function CodeEditor({
   theme,
   vimEnabled,
   gitModeEnabled = false,
+  gitDiffRefreshTick = 0,
   projectPath = null,
   sessionId = null,
   readOnly = false,
@@ -856,7 +859,7 @@ export function CodeEditor({
     // `path` is a dep so re-fetch when the file changes (the parent
     // remounts the editor on path change anyway via the React.lazy
     // key, so this only fires for the initial mount + git-mode flip).
-  }, [gitModeEnabled, projectPath, path]);
+  }, [gitModeEnabled, gitDiffRefreshTick, projectPath, path]);
 
   // Comment-extension reactivity. Reconfigure when sessionId
   // appears / disappears / changes — the extension closes over
