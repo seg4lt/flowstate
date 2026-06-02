@@ -6,10 +6,11 @@
 // running sessions keep their existing config (documented limit).
 
 import * as React from "react";
-import { Plus, Pencil, Trash2 } from "lucide-react";
+import { Loader2, Plus, Pencil, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { getUserConfig, runMcpSetup, setUserConfig } from "@/lib/api";
 import {
   Dialog,
   DialogContent,
@@ -26,6 +27,54 @@ import {
   validateMcpEntry,
   type McpServerConfig,
 } from "@/lib/mcp-servers";
+
+type McpToolFamily = "session" | "worktree" | "provider" | "terminal";
+
+const MCP_TOOL_FAMILIES_CONFIG_KEY = "mcp.enabledToolFamilies";
+const MCP_TOOL_FAMILIES: Array<{
+  id: McpToolFamily;
+  label: string;
+  description: string;
+}> = [
+  {
+    id: "session",
+    label: "Sessions",
+    description: "spawn, send, poll, read sessions, spawn in worktrees",
+  },
+  {
+    id: "worktree",
+    label: "Worktrees",
+    description: "list projects, create and list worktrees",
+  },
+  {
+    id: "provider",
+    label: "Providers",
+    description: "list enabled providers and models",
+  },
+  {
+    id: "terminal",
+    label: "Terminals",
+    description: "open, read, write, snapshot, kill terminals",
+  },
+];
+
+function allMcpToolFamilies(): McpToolFamily[] {
+  return MCP_TOOL_FAMILIES.map((family) => family.id);
+}
+
+function parseMcpToolFamilies(raw: string | null): McpToolFamily[] {
+  if (!raw) return allMcpToolFamilies();
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return allMcpToolFamilies();
+    const allowed = new Set(MCP_TOOL_FAMILIES.map((family) => family.id));
+    return parsed.filter((value): value is McpToolFamily =>
+      allowed.has(value as McpToolFamily),
+    );
+  } catch {
+    return allMcpToolFamilies();
+  }
+}
 
 type DraftEntry = {
   /** Empty when adding; populated when editing an existing row. */
@@ -110,6 +159,11 @@ export function McpServersPanel() {
   const [draft, setDraft] = React.useState<DraftEntry>(EMPTY_DRAFT);
   const [draftError, setDraftError] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
+  const [enabledFamilies, setEnabledFamilies] = React.useState<
+    McpToolFamily[] | null
+  >(null);
+  const [savingFamilies, setSavingFamilies] = React.useState(false);
+  const [installingMcp, setInstallingMcp] = React.useState(false);
 
   const reload = React.useCallback(async () => {
     try {
@@ -124,6 +178,22 @@ export function McpServersPanel() {
   React.useEffect(() => {
     void reload();
   }, [reload]);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const raw = await getUserConfig(MCP_TOOL_FAMILIES_CONFIG_KEY);
+        if (!cancelled) setEnabledFamilies(parseMcpToolFamilies(raw));
+      } catch (err) {
+        console.error("[mcp-servers] failed to load tool families", err);
+        if (!cancelled) setEnabledFamilies(allMcpToolFamilies());
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const openAdd = () => {
     setDraft(EMPTY_DRAFT);
@@ -201,10 +271,114 @@ export function McpServersPanel() {
     }
   };
 
+  const toggleFamily = async (family: McpToolFamily, checked: boolean) => {
+    if (!enabledFamilies) return;
+    const next = checked
+      ? Array.from(new Set([...enabledFamilies, family]))
+      : enabledFamilies.filter((item) => item !== family);
+    setEnabledFamilies(next);
+    setSavingFamilies(true);
+    try {
+      await setUserConfig(MCP_TOOL_FAMILIES_CONFIG_KEY, JSON.stringify(next));
+      toast({
+        description: "Updated Flowstate MCP tools. New sessions use this tool set.",
+        duration: 2500,
+      });
+    } catch (err) {
+      setEnabledFamilies(enabledFamilies);
+      toast({
+        description: `Failed to save MCP tools: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+        duration: 4000,
+      });
+    } finally {
+      setSavingFamilies(false);
+    }
+  };
+
+  const handleInstallMcp = async () => {
+    setInstallingMcp(true);
+    try {
+      const report = await runMcpSetup();
+      const installed = report.targets.filter(
+        (t) => t.action === "written" || t.action === "updated",
+      );
+      const summary =
+        installed.length > 0
+          ? `Reinstalled Flowstate MCP for ${installed
+              .map((t) => t.provider)
+              .join(", ")}.`
+          : "Flowstate MCP configs are already current.";
+      toast({
+        description: `${summary} Restart terminal CLIs to pick up changes.`,
+        duration: 8000,
+      });
+    } catch (err) {
+      toast({
+        description: `Failed to install MCP: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+        duration: 6000,
+      });
+    } finally {
+      setInstallingMcp(false);
+    }
+  };
+
   const entries = servers ? Object.entries(servers) : [];
 
   return (
     <div className="px-4 py-3">
+      <div className="mb-4 border-b border-border pb-4">
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1 text-sm font-medium">
+            Flowstate tools
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void handleInstallMcp()}
+            disabled={installingMcp}
+          >
+            {installingMcp && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            Install MCP
+          </Button>
+        </div>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          {MCP_TOOL_FAMILIES.map((family) => {
+            const checked = enabledFamilies?.includes(family.id) ?? true;
+            return (
+              <label
+                key={family.id}
+                className="flex min-w-0 items-start gap-2 rounded-md border border-border px-2 py-2"
+              >
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4"
+                  checked={checked}
+                  disabled={enabledFamilies === null || savingFamilies}
+                  onChange={(e) =>
+                    void toggleFamily(family.id, e.currentTarget.checked)
+                  }
+                />
+                <span className="min-w-0">
+                  <span className="block text-xs font-medium">
+                    {family.label}
+                  </span>
+                  <span className="block text-[11px] leading-4 text-muted-foreground">
+                    {family.description}
+                  </span>
+                </span>
+              </label>
+            );
+          })}
+        </div>
+        <div className="mt-2 text-[11px] text-muted-foreground">
+          Running agents keep the tools they started with.
+        </div>
+      </div>
+
       {servers === null ? (
         <div className="text-xs text-muted-foreground">Loading…</div>
       ) : entries.length === 0 ? (

@@ -9,11 +9,132 @@
 //! each bridge writes ~40 lines of glue instead of re-deriving the
 //! call shape.
 
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use crate::orchestration::{RuntimeCall, RuntimeCallResult};
 use crate::{PermissionMode, ProviderKind, ReasoningEffort};
+
+/// User-config key for the Flowstate MCP tool families exposed to agents.
+/// Missing or invalid values default to all families enabled.
+pub const MCP_ENABLED_TOOL_FAMILIES_CONFIG_KEY: &str = "mcp.enabledToolFamilies";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum McpToolFamily {
+    Session,
+    Worktree,
+    Provider,
+    Terminal,
+}
+
+impl McpToolFamily {
+    pub const ALL: [McpToolFamily; 4] = [
+        McpToolFamily::Session,
+        McpToolFamily::Worktree,
+        McpToolFamily::Provider,
+        McpToolFamily::Terminal,
+    ];
+
+    pub fn as_tag(self) -> &'static str {
+        match self {
+            McpToolFamily::Session => "session",
+            McpToolFamily::Worktree => "worktree",
+            McpToolFamily::Provider => "provider",
+            McpToolFamily::Terminal => "terminal",
+        }
+    }
+
+    pub fn from_tag(tag: &str) -> Option<Self> {
+        match tag {
+            "session" => Some(McpToolFamily::Session),
+            "worktree" => Some(McpToolFamily::Worktree),
+            "provider" => Some(McpToolFamily::Provider),
+            "terminal" => Some(McpToolFamily::Terminal),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpToolFamilySet {
+    enabled: BTreeSet<McpToolFamily>,
+}
+
+impl McpToolFamilySet {
+    pub fn all() -> Self {
+        Self {
+            enabled: McpToolFamily::ALL.into_iter().collect(),
+        }
+    }
+
+    pub fn from_config_value(raw: Option<&str>) -> Self {
+        let Some(raw) = raw else {
+            return Self::all();
+        };
+        let Ok(tags) = serde_json::from_str::<Vec<String>>(raw) else {
+            return Self::all();
+        };
+        let enabled: BTreeSet<McpToolFamily> = tags
+            .iter()
+            .filter_map(|tag| McpToolFamily::from_tag(tag))
+            .collect();
+        Self { enabled }
+    }
+
+    pub fn contains(&self, family: McpToolFamily) -> bool {
+        self.enabled.contains(&family)
+    }
+}
+
+#[derive(Clone)]
+pub struct McpToolPolicy {
+    loader: Arc<dyn Fn() -> McpToolFamilySet + Send + Sync>,
+}
+
+impl McpToolPolicy {
+    pub fn all() -> Self {
+        Self {
+            loader: Arc::new(McpToolFamilySet::all),
+        }
+    }
+
+    pub fn new(loader: impl Fn() -> McpToolFamilySet + Send + Sync + 'static) -> Self {
+        Self {
+            loader: Arc::new(loader),
+        }
+    }
+
+    pub fn enabled_families(&self) -> McpToolFamilySet {
+        (self.loader)()
+    }
+
+    pub fn is_tool_enabled(&self, tool_name: &str) -> bool {
+        let Some(family) = mcp_tool_family_for_name(tool_name) else {
+            return false;
+        };
+        self.enabled_families().contains(family)
+    }
+
+    pub fn is_runtime_call_enabled(&self, call: &RuntimeCall) -> bool {
+        self.enabled_families()
+            .contains(mcp_tool_family_for_runtime_call(call))
+    }
+
+    pub fn capability_tools_wire(&self) -> Vec<ToolCatalogEntry> {
+        let enabled = self.enabled_families();
+        capability_tools()
+            .iter()
+            .filter(|tool| {
+                mcp_tool_family_for_name(tool.name).is_some_and(|family| enabled.contains(family))
+            })
+            .map(ToolCatalogEntry::from)
+            .collect()
+    }
+}
 
 // --- Single-source enum tag arrays ------------------------------------
 //
@@ -100,6 +221,44 @@ pub fn capability_tools_wire() -> Vec<ToolCatalogEntry> {
         .iter()
         .map(ToolCatalogEntry::from)
         .collect()
+}
+
+pub fn mcp_tool_family_for_name(name: &str) -> Option<McpToolFamily> {
+    match name {
+        "spawn_and_await" | "spawn" | "send_and_await" | "send" | "poll" | "read_session"
+        | "list_sessions" | "spawn_in_worktree" => Some(McpToolFamily::Session),
+        "list_projects" | "create_worktree" | "list_worktrees" => Some(McpToolFamily::Worktree),
+        "list_providers" => Some(McpToolFamily::Provider),
+        "terminal_list" | "terminal_open" | "terminal_write" | "terminal_read"
+        | "terminal_await" | "terminal_snapshot" | "terminal_kill" => {
+            Some(McpToolFamily::Terminal)
+        }
+        _ => None,
+    }
+}
+
+pub fn mcp_tool_family_for_runtime_call(call: &RuntimeCall) -> McpToolFamily {
+    match call {
+        RuntimeCall::SpawnAndAwait { .. }
+        | RuntimeCall::Spawn { .. }
+        | RuntimeCall::SendAndAwait { .. }
+        | RuntimeCall::Send { .. }
+        | RuntimeCall::Poll { .. }
+        | RuntimeCall::ReadSession { .. }
+        | RuntimeCall::ListSessions { .. } => McpToolFamily::Session,
+        RuntimeCall::SpawnInWorktree { .. } => McpToolFamily::Session,
+        RuntimeCall::ListProjects
+        | RuntimeCall::CreateWorktree { .. }
+        | RuntimeCall::ListWorktrees { .. } => McpToolFamily::Worktree,
+        RuntimeCall::ListProviders => McpToolFamily::Provider,
+        RuntimeCall::TerminalList
+        | RuntimeCall::TerminalOpen { .. }
+        | RuntimeCall::TerminalWrite { .. }
+        | RuntimeCall::TerminalRead { .. }
+        | RuntimeCall::TerminalAwait { .. }
+        | RuntimeCall::TerminalSnapshot { .. }
+        | RuntimeCall::TerminalKill { .. } => McpToolFamily::Terminal,
+    }
 }
 
 /// Canonical tool catalog. Ordered by expected frequency.
@@ -857,6 +1016,66 @@ mod tests {
         ] {
             assert!(names.contains(expected), "missing {expected}");
         }
+    }
+
+    #[test]
+    fn every_catalog_tool_has_a_family() {
+        for tool in capability_tools() {
+            assert!(
+                mcp_tool_family_for_name(tool.name).is_some(),
+                "missing MCP tool family for {}",
+                tool.name
+            );
+        }
+    }
+
+    #[test]
+    fn spawn_in_worktree_is_a_session_family_tool() {
+        assert_eq!(
+            mcp_tool_family_for_name("spawn_in_worktree"),
+            Some(McpToolFamily::Session)
+        );
+        assert_eq!(
+            mcp_tool_family_for_runtime_call(&RuntimeCall::SpawnInWorktree {
+                base_project_id: "project".to_string(),
+                branch: "feature/session-category".to_string(),
+                base_ref: None,
+                create_branch: None,
+                initial_message: "start".to_string(),
+                provider: None,
+                model: None,
+                permission_mode: None,
+                reasoning_effort: None,
+                await_reply: None,
+                timeout_secs: None,
+            }),
+            McpToolFamily::Session
+        );
+    }
+
+    #[test]
+    fn policy_filters_catalog_by_family() {
+        let policy =
+            McpToolPolicy::new(|| McpToolFamilySet::from_config_value(Some(r#"["terminal"]"#)));
+        let names: std::collections::BTreeSet<_> = policy
+            .capability_tools_wire()
+            .into_iter()
+            .map(|tool| tool.name)
+            .collect();
+        assert!(names.contains("terminal_open"));
+        assert!(names.contains("terminal_read"));
+        assert!(!names.contains("spawn"));
+        assert!(!names.contains("list_projects"));
+    }
+
+    #[test]
+    fn invalid_policy_config_defaults_to_all_families() {
+        let policy =
+            McpToolPolicy::new(|| McpToolFamilySet::from_config_value(Some("not-json")));
+        assert_eq!(
+            policy.capability_tools_wire().len(),
+            capability_tools_wire().len()
+        );
     }
 
     // ------- drift guards: JSON Schema enum arrays == Rust enum ALL -------
