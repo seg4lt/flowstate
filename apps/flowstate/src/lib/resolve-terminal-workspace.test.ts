@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { resolveTerminalWorkspace } from "./resolve-terminal-workspace";
 import { NO_PROJECT_KEY } from "@/stores/terminal-store";
+import { terminalThreadDockKey } from "@/lib/route-context";
 import type { SessionSummary } from "@/lib/generated/types";
 
 function app(overrides: {
@@ -165,7 +166,7 @@ describe("resolveTerminalWorkspace", () => {
     );
     expect(ctx.projectKey).toBe("p1");
     expect(ctx.cwd).toBe("/repo/.worktrees/feature");
-    expect(ctx.sessionId).toBe(null);
+    expect(ctx.sessionId).toBe(terminalThreadDockKey("term-1"));
     expect(ctx.resolved).toBe(true);
   });
 
@@ -181,7 +182,7 @@ describe("resolveTerminalWorkspace", () => {
     });
     expect(ctx.projectKey).toBe(NO_PROJECT_KEY);
     expect(ctx.cwd).toBe("/tmp/sandbox");
-    expect(ctx.sessionId).toBe(null);
+    expect(ctx.sessionId).toBe(terminalThreadDockKey("term-general"));
   });
 
   it("prefers browse path over terminal routes", () => {

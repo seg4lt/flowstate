@@ -471,6 +471,7 @@ export function useXtermTerminal({
     if (becameVisible && term) {
       fitAndResize();
       scrollToBottomAndFollow(term);
+      term.refresh(0, term.rows - 1);
     }
 
     if (ready && becameVisible) {

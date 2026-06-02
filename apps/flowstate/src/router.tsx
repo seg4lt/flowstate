@@ -4,6 +4,7 @@ import {
   createRoute,
   createRouter,
   Outlet,
+  useLocation,
   useParams,
 } from "@tanstack/react-router";
 import { AppSidebar } from "@/components/app-sidebar";
@@ -38,6 +39,7 @@ import { ProvisioningSplash } from "@/components/provisioning-splash";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { isMacOS, isPopoutWindow } from "@/lib/popout";
 import { isTerminalFocused } from "@/lib/terminal-focus";
+import { routeDockScopeIdFromPathname } from "@/lib/route-context";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
 import { ShortcutsDialog } from "@/lib/keyboard-shortcuts";
 import { ProjectPicker } from "@/components/project/project-picker";
@@ -144,15 +146,18 @@ function DragHandle({
 // composer, matching VS Code behavior.
 function useTerminalShortcut() {
   const { dispatch } = useTerminal();
-  const { state: appState } = useApp();
-  // Ref-shadow activeSessionId so the listener doesn't rebind on
+  const location = useLocation();
+  const routeDockScopeId = routeDockScopeIdFromPathname(location.pathname);
+  // Ref-shadow the route dock scope so the listener doesn't rebind on
   // every thread switch. The Cmd+J handler reads the ref at press
-  // time to route the toggle to either the global default (no
-  // session → null) or the per-session override (on a thread).
-  const activeSessionIdRef = React.useRef(appState.activeSessionId);
+  // time to route the toggle to either the session-less default or
+  // the per-route override for the visible chat/code/terminal thread. Do
+  // not use appState.activeSessionId here: that value is sidebar
+  // selection state and can temporarily lag or survive route changes.
+  const routeDockScopeIdRef = React.useRef(routeDockScopeId);
   React.useEffect(() => {
-    activeSessionIdRef.current = appState.activeSessionId;
-  }, [appState.activeSessionId]);
+    routeDockScopeIdRef.current = routeDockScopeId;
+  }, [routeDockScopeId]);
   React.useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       const mod = e.metaKey || e.ctrlKey;
@@ -161,7 +166,7 @@ function useTerminalShortcut() {
       e.preventDefault();
       dispatch({
         type: "toggle_dock",
-        sessionId: activeSessionIdRef.current,
+        sessionId: routeDockScopeIdRef.current,
       });
     }
     window.addEventListener("keydown", onKeyDown);

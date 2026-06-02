@@ -5,9 +5,9 @@ import * as React from "react";
 // dock is up), with a global fallback (`defaultDockOpen`) used by
 // screens that have no active session (home, project view). Height
 // stays global (persists to localStorage). The tab set is keyed by
-// project id so switching to a different project swaps which tabs
-// the dock shows. A folder-less session (no project) gets its own
-// pool under NO_PROJECT_KEY.
+// dock pool id (`sessionId` on thread routes, else `projectKey` on
+// home/project screens) so each thread keeps its own dock tabs. A
+// folder-less session uses NO_PROJECT_KEY.
 //
 // The store owns tab METADATA only — WASM terminals (Ghostty VT + Rust PTY)
 // are mounted by TerminalTab. Background tabs stay mounted but hidden via

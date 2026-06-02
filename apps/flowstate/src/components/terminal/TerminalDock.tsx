@@ -1,7 +1,12 @@
 import * as React from "react";
-import { useMatches } from "@tanstack/react-router";
+import { useLocation, useMatches } from "@tanstack/react-router";
 import { Plus, X } from "lucide-react";
 import { resolveTerminalWorkspace } from "@/lib/resolve-terminal-workspace";
+import {
+  dockPoolKey,
+  routeDockScopeIdFromPathname,
+  terminalThreadDockKey,
+} from "@/lib/route-context";
 import { samePath } from "@/lib/worktree-utils";
 import { useApp } from "@/stores/app-store";
 import {
@@ -17,9 +22,10 @@ const DOCK_MAX_HEIGHT = 900;
 function useTerminalWorkspace() {
   const { state: appState } = useApp();
   const { state: terminalState } = useTerminal();
+  const location = useLocation();
   const matches = useMatches();
 
-  let urlSessionId: string | null = null;
+  let urlSessionId = routeDockScopeIdFromPathname(location.pathname);
   let urlTerminalId: string | null = null;
   let urlProjectId: string | null = null;
   let browsePath: string | null = null;
@@ -27,10 +33,6 @@ function useTerminalWorkspace() {
   for (const m of matches) {
     const params = m.params as Record<string, string> | undefined;
     const search = m.search as Record<string, unknown> | undefined;
-    if (params?.sessionId) {
-      urlSessionId = params.sessionId;
-      break;
-    }
     if (params?.terminalId) {
       urlTerminalId = params.terminalId;
       break;
@@ -57,6 +59,7 @@ export function TerminalDock() {
   const { state, dispatch } = useTerminal();
   const { state: appState } = useApp();
   const { projectKey, cwd, resolved, sessionId } = useTerminalWorkspace();
+  const poolKey = dockPoolKey(sessionId, projectKey);
   // Effective open flag for the current route: per-session override
   // if the user explicitly set one, otherwise the global default
   // (`defaultDockOpen`). Computed once so downstream reads stay
@@ -80,8 +83,9 @@ export function TerminalDock() {
   //
   // Trust `appState.projects` membership as the sole authority for
   // "this project still exists." Per-session dock-open entries are
-  // pruned against the current sessions set so we don't accumulate
-  // stale booleans across hard deletes.
+  // pruned against the current chat sessions plus live terminal
+  // threads (`terminal:<id>` keys) so we don't accumulate stale
+  // booleans across hard deletes.
   //
   // Guards against transient daemon snapshots:
   //
@@ -98,25 +102,35 @@ export function TerminalDock() {
   //    fixing.
   React.useEffect(() => {
     if (!appState.ready) return;
-    const keep = new Set(appState.projects.map((p) => p.projectId));
-    if (keep.size === 0 && state.projects.size > 0) return;
-    dispatch({ type: "prune_projects", keep });
-    dispatch({
-      type: "prune_sessions",
-      keep: new Set(appState.sessions.keys()),
-    });
+    const poolKeep = new Set<string>([NO_PROJECT_KEY]);
+    for (const p of appState.projects) poolKeep.add(p.projectId);
+    for (const sid of appState.sessions.keys()) poolKeep.add(sid);
+    for (const s of appState.archivedSessions) poolKeep.add(s.sessionId);
+    for (const thread of state.terminalThreads) {
+      poolKeep.add(terminalThreadDockKey(thread.id));
+    }
+    if (poolKeep.size <= 1 && state.projects.size > 0) return;
+    dispatch({ type: "prune_projects", keep: poolKeep });
+    const sessionKeep = new Set(appState.sessions.keys());
+    for (const thread of state.terminalThreads) {
+      sessionKeep.add(terminalThreadDockKey(thread.id));
+    }
+    dispatch({ type: "prune_sessions", keep: sessionKeep });
   }, [
     appState.ready,
     appState.projects,
     appState.sessions,
+    appState.archivedSessions,
     state.projects,
+    state.terminalThreads,
     dispatch,
   ]);
 
-  const projectState = state.projects.get(projectKey);
+  const poolState = state.projects.get(poolKey);
 
-  // Auto-open a first tab when the dock is shown for a project
-  // that has none yet. Gated on `resolved` so we don't create a
+  // Auto-open a first tab when the dock is shown for a thread (or
+  // session-less project screen) that has none yet. Gated on
+  // `resolved` so we don't create a
   // throwaway $HOME shell during the brief window between mount
   // and the daemon snapshot arriving. Project routes additionally
   // wait until `cwd` is a real path: we freeze `tab.cwd` at creation
@@ -125,28 +139,28 @@ export function TerminalDock() {
   // rebuild the terminal/PTY from scratch.
   //
   // We only auto-spawn on a false→true transition of `dockOpen` or
-  // when the user switches into a project that has no tab pool yet.
-  // We deliberately do NOT auto-spawn just because the current
-  // project's tab list went empty — that path fires when close_tab
-  // or prune_projects removes the last tab, and respawning there
-  // would make it impossible for the user to actually close all
-  // terminals (close_tab also folds the dock, but this guards the
-  // prune_projects path and any future removal paths).
+  // when the user switches into a thread whose tab pool is still
+  // empty. We deliberately do NOT auto-spawn just because the pool's
+  // tab list went empty — that path fires when close_tab or
+  // prune_projects removes the last tab, and respawning there would
+  // make it impossible for the user to actually close all terminals.
+  // We also do not spawn on thread switch when the pool already has
+  // tabs — that would surface a blank shell over the user's session.
   const prevDockOpen = React.useRef(dockOpen);
-  const prevProjectKey = React.useRef(projectKey);
+  const prevPoolKey = React.useRef(poolKey);
   React.useEffect(() => {
     const justOpened = dockOpen && !prevDockOpen.current;
-    const projectSwitched = projectKey !== prevProjectKey.current;
+    const poolSwitched = poolKey !== prevPoolKey.current;
     prevDockOpen.current = dockOpen;
-    prevProjectKey.current = projectKey;
+    prevPoolKey.current = poolKey;
 
     if (!dockOpen) return;
     if (!resolved) return;
     if (projectKey !== NO_PROJECT_KEY && !cwd) return;
-    if (!justOpened && !projectSwitched) return;
+    if (!justOpened && !poolSwitched) return;
 
     const targetCwd = cwd ?? "";
-    const current = state.projects.get(projectKey);
+    const current = state.projects.get(poolKey);
     const matchingTab = targetCwd
       ? current?.tabs.find((tab) => samePath(tab.cwd, targetCwd))
       : undefined;
@@ -154,20 +168,20 @@ export function TerminalDock() {
     if (matchingTab) {
       dispatch({
         type: "set_active_tab",
-        projectKey,
+        projectKey: poolKey,
         tabId: matchingTab.id,
       });
       return;
     }
 
-    if (!current || current.tabs.length === 0 || justOpened || projectSwitched) {
+    if (!current || current.tabs.length === 0 || justOpened) {
       dispatch({
         type: "open_tab",
-        projectKey,
+        projectKey: poolKey,
         cwd: targetCwd,
       });
     }
-  }, [dockOpen, resolved, projectKey, cwd, dispatch, state.projects]);
+  }, [dockOpen, resolved, poolKey, projectKey, cwd, dispatch, state.projects]);
 
   const handleResize = React.useCallback(
     (startY: number, startHeight: number) => {
@@ -193,7 +207,7 @@ export function TerminalDock() {
     [dispatch],
   );
 
-  const activeTab = projectState?.tabs[projectState.activeTabIndex];
+  const activeTab = poolState?.tabs[poolState.activeTabIndex];
 
   // NB: we do NOT early-return on !dockOpen. Unmounting the subtree
   // would dispose every terminal instance and kill every PTY, which
@@ -222,8 +236,8 @@ export function TerminalDock() {
 
       {/* Tab strip — terminal-chrome receives clicks over native Ghostty */}
       <div className="terminal-chrome flex h-8 shrink-0 items-center gap-0.5 border-b border-border bg-background px-1 text-muted-foreground">
-        {projectState?.tabs.map((tab, idx) => {
-          const active = idx === projectState.activeTabIndex;
+        {poolState?.tabs.map((tab, idx) => {
+          const active = idx === poolState.activeTabIndex;
           return (
             <div
               key={tab.id}
@@ -239,7 +253,7 @@ export function TerminalDock() {
                 onClick={() =>
                   dispatch({
                     type: "set_active_tab",
-                    projectKey,
+                    projectKey: poolKey,
                     tabId: tab.id,
                   })
                 }
@@ -253,7 +267,7 @@ export function TerminalDock() {
                 onClick={() =>
                   dispatch({
                     type: "close_tab",
-                    projectKey,
+                    projectKey: poolKey,
                     tabId: tab.id,
                   })
                 }
@@ -270,7 +284,7 @@ export function TerminalDock() {
           onClick={() =>
             dispatch({
               type: "open_tab",
-              projectKey,
+              projectKey: poolKey,
               cwd: cwd ?? "",
             })
           }
@@ -290,15 +304,14 @@ export function TerminalDock() {
         </button>
       </div>
 
-      {/* Terminal grid area — ALL projects' tabs stay mounted so
-          switching threads doesn't kill PTYs. Only the active
-          project's active tab is visible; the rest use display:none
-          (same pattern as inactive tabs within a single project). */}
+      {/* Terminal grid area — ALL thread pools' tabs stay mounted so
+          switching threads doesn't kill PTYs. Only the active pool's
+          active tab is visible; the rest use display:none. */}
       <div className="flowstate-terminal-dock-panel relative min-h-0 flex-1 overflow-hidden">
         {Array.from(state.projects.entries()).map(([pKey, pState]) => {
-          const isActiveProject = pKey === projectKey;
+          const isActivePool = pKey === poolKey;
           return pState.tabs.map((tab) => {
-            const isActive = isActiveProject && tab.id === activeTab?.id;
+            const isActive = isActivePool && tab.id === activeTab?.id;
             return (
               <div
                 key={tab.id}
@@ -320,9 +333,10 @@ export function TerminalDock() {
                   }
                   onExit={() =>
                     dispatch({
-                      type: "close_tab",
+                      type: "set_tab_notification",
                       projectKey: pKey,
                       tabId: tab.id,
+                      notification: "done",
                     })
                   }
                   onNotificationChange={(notification) =>

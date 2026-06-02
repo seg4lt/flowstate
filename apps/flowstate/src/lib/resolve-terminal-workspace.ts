@@ -1,4 +1,5 @@
 import type { SessionSummary } from "@/lib/generated/types";
+import { terminalThreadDockKey } from "@/lib/route-context";
 import { samePath, normPath } from "@/lib/worktree-utils";
 import { NO_PROJECT_KEY } from "@/stores/terminal-store";
 
@@ -201,7 +202,7 @@ function workspaceFromTerminalThread(
     projectKey: thread.projectKey,
     cwd: thread.cwd || null,
     resolved: true,
-    sessionId: null,
+    sessionId: terminalThreadDockKey(terminalId),
   };
 }
 
@@ -224,10 +225,6 @@ export function resolveTerminalWorkspace(
     return workspaceFromBrowse(app, browse);
   }
 
-  if (opts.urlSessionId) {
-    return workspaceFromSession(app, opts.urlSessionId);
-  }
-
   if (opts.urlTerminalId) {
     const terminalWorkspace = workspaceFromTerminalThread(
       opts.terminalThreads,
@@ -238,8 +235,12 @@ export function resolveTerminalWorkspace(
       projectKey: NO_PROJECT_KEY,
       cwd: null,
       resolved: false,
-      sessionId: null,
+      sessionId: terminalThreadDockKey(opts.urlTerminalId),
     };
+  }
+
+  if (opts.urlSessionId) {
+    return workspaceFromSession(app, opts.urlSessionId);
   }
 
   if (app.activeSessionId) {

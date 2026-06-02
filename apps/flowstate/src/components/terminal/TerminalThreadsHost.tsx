@@ -5,7 +5,7 @@
  * route is /terminal/$id, the matching thread panel is shown below the header
  * rendered by TerminalView in the Outlet.
  */
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation } from "@tanstack/react-router";
 import {
   useTerminal,
   type TerminalNotification,
@@ -15,7 +15,6 @@ import { TerminalTab } from "./TerminalTab";
 export function TerminalThreadsHost() {
   const { state, dispatch } = useTerminal();
   const location = useLocation();
-  const navigate = useNavigate();
 
   const match = location.pathname.match(/^\/terminal\/([^/]+)$/);
   const activeId = match?.[1] ?? null;
@@ -42,8 +41,16 @@ export function TerminalThreadsHost() {
               })
             }
             onExit={() => {
-              dispatch({ type: "close_terminal_thread", id: thread.id });
-              if (isActive) void navigate({ to: "/" });
+              dispatch({
+                type: "set_terminal_thread_pty_id",
+                id: thread.id,
+                ptyId: null,
+              });
+              dispatch({
+                type: "set_terminal_thread_notification",
+                id: thread.id,
+                notification: "done",
+              });
             }}
             onPtyIdChange={(ptyId) => {
               dispatch({
