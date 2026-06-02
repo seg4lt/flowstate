@@ -501,6 +501,30 @@ fn list_git_branches_sync(path: String) -> Result<GitBranchList, String> {
     })
 }
 
+#[tauri::command]
+async fn git_fetch_all(path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let output = git_cmd()
+            .args(["-C", &path, "fetch", "--all", "--prune"])
+            .output()
+            .map_err(|e| format!("failed to run git fetch: {e}"))?;
+        if output.status.success() {
+            return Ok(());
+        }
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        Err(if !stderr.is_empty() {
+            stderr
+        } else if !stdout.is_empty() {
+            stdout
+        } else {
+            format!("git fetch --all exited with status {:?}", output.status.code())
+        })
+    })
+    .await
+    .map_err(|e| format!("spawn_blocking join: {e}"))?
+}
+
 // `GitWorktree` struct lives in `flowstate-app-layer::git_worktree`.
 // Re-exported via the `use` at the top of this file.
 
@@ -4397,6 +4421,7 @@ pub fn run() {
                         transport_tauri::commands::handle_message,
                         get_git_branch,
                         list_git_branches,
+                        git_fetch_all,
                         list_git_worktrees,
                         git_checkout,
                         git_create_branch,

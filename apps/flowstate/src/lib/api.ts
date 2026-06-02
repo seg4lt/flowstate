@@ -259,6 +259,10 @@ export function listGitBranches(path: string): Promise<GitBranchList> {
   return invoke<GitBranchList>("list_git_branches", { path });
 }
 
+export function gitFetchAll(path: string): Promise<void> {
+  return invoke<void>("git_fetch_all", { path });
+}
+
 export function gitCheckout(
   path: string,
   branch: string,
