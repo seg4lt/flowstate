@@ -54,8 +54,10 @@ pub use binary_resolver::{
     set_extra_search_paths,
 };
 pub use capabilities::{
-    AgentCapabilityTool, ToolCatalogEntry, capability_tools, capability_tools_wire,
-    encode_runtime_error, encode_runtime_result, parse_runtime_call,
+    AgentCapabilityTool, MCP_ENABLED_TOOL_FAMILIES_CONFIG_KEY, McpToolFamily, McpToolFamilySet,
+    McpToolPolicy, ToolCatalogEntry, capability_tools, capability_tools_wire,
+    encode_runtime_error, encode_runtime_result, mcp_tool_family_for_name,
+    mcp_tool_family_for_runtime_call, parse_runtime_call,
 };
 pub use events::*;
 pub use handshake::{DaemonHandshake, discover_running_daemon, handshake_file_path, pid_alive};

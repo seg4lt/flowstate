@@ -32,7 +32,7 @@ use tokio::task::JoinHandle;
 use tracing::{error, warn};
 use zenui_provider_api::{
     AppSnapshot, BootstrapPayload, ClientMessage, HealthPayload, RuntimeCall, RuntimeCallError,
-    RuntimeCallOrigin, RuntimeCallResult, ServerMessage, ToolCatalogEntry, capability_tools_wire,
+    McpToolPolicy, RuntimeCallOrigin, RuntimeCallResult, ServerMessage, ToolCatalogEntry,
 };
 use zenui_runtime_core::transport::{Bound, Transport, TransportAddressInfo, TransportHandle};
 use zenui_runtime_core::{ConnectionObserver, RuntimeCore};
@@ -62,6 +62,7 @@ pub struct HttpTransport {
     /// the transport crate — callers `.with_state(...)` on their
     /// inner routes before handing the Router here.
     extra_router: Option<Router<()>>,
+    mcp_tool_policy: McpToolPolicy,
 }
 
 impl HttpTransport {
@@ -69,6 +70,7 @@ impl HttpTransport {
         Self {
             bind_addr,
             extra_router: None,
+            mcp_tool_policy: McpToolPolicy::all(),
         }
     }
 
@@ -79,6 +81,11 @@ impl HttpTransport {
     /// routes into this transport crate.
     pub fn with_extra_router(mut self, router: Router<()>) -> Self {
         self.extra_router = Some(router);
+        self
+    }
+
+    pub fn with_mcp_tool_policy(mut self, policy: McpToolPolicy) -> Self {
+        self.mcp_tool_policy = policy;
         self
     }
 }
@@ -102,6 +109,7 @@ impl Transport for HttpTransport {
             std_listener: Some(std_listener),
             address,
             extra_router: self.extra_router,
+            mcp_tool_policy: self.mcp_tool_policy,
         }))
     }
 }
@@ -114,6 +122,7 @@ pub struct HttpBound {
     /// Carries the `with_extra_router`-supplied Router through bind
     /// → serve so it can be merged in just before the server boots.
     extra_router: Option<Router<()>>,
+    mcp_tool_policy: McpToolPolicy,
 }
 
 impl Bound for HttpBound {
@@ -147,6 +156,7 @@ impl Bound for HttpBound {
             runtime,
             ws_url,
             observer,
+            mcp_tool_policy: self.mcp_tool_policy.clone(),
         };
         let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
 
@@ -283,6 +293,7 @@ struct ApiState {
     runtime: Arc<RuntimeCore>,
     ws_url: String,
     observer: Arc<dyn ConnectionObserver>,
+    mcp_tool_policy: McpToolPolicy,
 }
 
 /// GET /api/version — stable handshake payload consumed by daemon
@@ -393,8 +404,10 @@ pub struct OrchestrationDispatchResponse {
 /// variant to `ProviderKind` or a new orchestration tool in
 /// `capabilities.rs` shows up on every client after a rebuild, with no
 /// per-provider edits.
-async fn orchestration_catalog_handler() -> Json<Vec<ToolCatalogEntry>> {
-    Json(capability_tools_wire())
+async fn orchestration_catalog_handler(
+    State(state): State<ApiState>,
+) -> Json<Vec<ToolCatalogEntry>> {
+    Json(state.mcp_tool_policy.capability_tools_wire())
 }
 
 /// POST /api/orchestration/dispatch — executes a `RuntimeCall` on
@@ -419,6 +432,12 @@ async fn orchestration_dispatch_handler(
             .origin_turn_id
             .unwrap_or_else(|| format!("ext-{}", uuid::Uuid::new_v4())),
     };
+    if !state.mcp_tool_policy.is_runtime_call_enabled(&body.call) {
+        return Json(OrchestrationDispatchResponse {
+            result: None,
+            error: Some(RuntimeCallError::PermissionDenied),
+        });
+    }
     // Hold a shared-bridge lease for the duration of the dispatch
     // when the origin matches a provider's bridge sentinel (e.g.
     // opencode's `"opencode-shared"`). Without this, the provider's

@@ -44,7 +44,7 @@ use flowstate_app_layer::usage::UsageStore;
 use flowstate_app_layer::user_config::UserConfigStore;
 use serde::Serialize;
 use zenui_daemon_core::{Transport, TransportHandle};
-use zenui_provider_api::{OrchestrationIpcHandle, OrchestrationIpcInfo};
+use zenui_provider_api::{McpToolPolicy, OrchestrationIpcHandle, OrchestrationIpcInfo};
 use zenui_runtime_core::{ConnectionObserver, RuntimeCore};
 use zenui_transport_http::HttpTransport;
 
@@ -126,6 +126,7 @@ pub fn spawn(
     observer: Arc<dyn ConnectionObserver>,
     ipc_handle: OrchestrationIpcHandle,
     user_config: UserConfigStore,
+    mcp_tool_policy: McpToolPolicy,
     usage: Option<Arc<UsageStore>>,
     daemon_base_url: crate::daemon_client::DaemonBaseUrl,
     open_project: OpenProjectSender,
@@ -142,8 +143,11 @@ pub fn spawn(
         usage,
         open_project: Some(open_project),
     });
-    let transport: Box<dyn Transport> =
-        Box::new(HttpTransport::new(bind_addr).with_extra_router(extra_router));
+    let transport: Box<dyn Transport> = Box::new(
+        HttpTransport::new(bind_addr)
+            .with_extra_router(extra_router)
+            .with_mcp_tool_policy(mcp_tool_policy),
+    );
     let bound = transport.bind().context("bind loopback HTTP listener")?;
 
     // `address_info()` on the bound handle gives us the actual port

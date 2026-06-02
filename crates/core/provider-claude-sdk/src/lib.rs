@@ -23,11 +23,11 @@ use tokio::process::{ChildStdin, Command};
 use tokio::sync::{Mutex, mpsc, oneshot};
 use tracing::{debug, info, warn};
 use zenui_provider_api::{
-    CommandCatalog, CommandKind, McpServerInfo, OrchestrationIpcHandle, PermissionDecision,
-    PermissionMode, ProviderAdapter, ProviderAgent, ProviderCommand, ProviderKind, ProviderModel,
-    ProviderSessionState, ProviderStatus, ProviderStatusLevel, ProviderTurnEvent,
-    ProviderTurnOutput, ReasoningEffort, SessionDetail, ThinkingMode, TurnEventSink, UserInput,
-    UserMcpRegistry, session_cwd, skills_disk,
+    CommandCatalog, CommandKind, McpServerInfo, McpToolPolicy, OrchestrationIpcHandle,
+    PermissionDecision, PermissionMode, ProviderAdapter, ProviderAgent, ProviderCommand,
+    ProviderKind, ProviderModel, ProviderSessionState, ProviderStatus, ProviderStatusLevel,
+    ProviderTurnEvent, ProviderTurnOutput, ReasoningEffort, SessionDetail, ThinkingMode,
+    TurnEventSink, UserInput, UserMcpRegistry, session_cwd, skills_disk,
 };
 
 use crate::process::{
@@ -62,6 +62,7 @@ pub struct ClaudeSdkAdapter {
     /// orchestration entry. `None` means "no user MCPs" (legacy /
     /// tests).
     user_mcp: Option<UserMcpRegistry>,
+    mcp_tool_policy: McpToolPolicy,
     /// Monotonic counter for mid-turn RPC request IDs. A process-local
     /// counter is sufficient because request_id correlation happens
     /// entirely within this adapter instance (the bridge echoes it
@@ -138,6 +139,7 @@ impl ClaudeSdkAdapter {
             working_directory,
             orchestration,
             user_mcp,
+            mcp_tool_policy: McpToolPolicy::all(),
             rpc_counter: Arc::new(AtomicU64::new(0)),
             sessions: Arc::new(zenui_provider_api::ProcessCache::new(
                 idle_timeout_secs.unwrap_or(BRIDGE_IDLE_TIMEOUT_SECS),
@@ -149,6 +151,11 @@ impl ClaudeSdkAdapter {
             spontaneous_tx,
             spontaneous_rx: Arc::new(Mutex::new(Some(spontaneous_rx))),
         }
+    }
+
+    pub fn with_mcp_tool_policy(mut self, policy: McpToolPolicy) -> Self {
+        self.mcp_tool_policy = policy;
+        self
     }
 
     /// Generate a unique request id for a mid-turn RPC. Format is
@@ -410,7 +417,7 @@ impl ClaudeSdkAdapter {
         // new orchestration tool shows up to the model without editing
         // the bridge.
         let catalog_request = BridgeRequest::LoadToolCatalog {
-            tools: zenui_provider_api::capability_tools_wire(),
+            tools: self.mcp_tool_policy.capability_tools_wire(),
         };
         if let Err(err) = write_request(&process.stdin, &catalog_request).await {
             // Non-fatal: older bridges that don't understand the
@@ -1111,12 +1118,16 @@ impl ClaudeSdkAdapter {
                     // provider-agnostic by design.
                     let sink = events.clone();
                     let stdin = process.stdin.clone();
+                    let mcp_tool_policy = self.mcp_tool_policy.clone();
                     tokio::spawn(async move {
-                        let result = match zenui_provider_api::parse_runtime_call(&tool_name, &args)
-                        {
-                            Ok(call) => sink.runtime_call(call).await,
-                            Err(message) => {
-                                Err(zenui_provider_api::RuntimeCallError::Internal { message })
+                        let result = if !mcp_tool_policy.is_tool_enabled(&tool_name) {
+                            Err(zenui_provider_api::RuntimeCallError::PermissionDenied)
+                        } else {
+                            match zenui_provider_api::parse_runtime_call(&tool_name, &args) {
+                                Ok(call) => sink.runtime_call(call).await,
+                                Err(message) => Err(
+                                    zenui_provider_api::RuntimeCallError::Internal { message },
+                                ),
                             }
                         };
                         let (payload, error) = match result {

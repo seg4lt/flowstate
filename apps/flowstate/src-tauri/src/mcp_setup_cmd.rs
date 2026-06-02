@@ -39,6 +39,13 @@ fn action_wire(action: &McpSetupAction) -> (String, Option<String>) {
 #[tauri::command]
 pub async fn install_mcp() -> Result<McpSetupUiReport, String> {
     let info = read_running_flowstate_ipc()?;
+    let remove_report = apply_mcp_setup(
+        &info,
+        McpSetupOptions {
+            remove: true,
+            ..McpSetupOptions::default()
+        },
+    );
     let report = apply_mcp_setup(&info, McpSetupOptions::default());
 
     let targets: Vec<McpSetupUiTarget> = report
@@ -55,9 +62,10 @@ pub async fn install_mcp() -> Result<McpSetupUiReport, String> {
         })
         .collect();
 
-    let failures: Vec<String> = report
+    let failures: Vec<String> = remove_report
         .targets
         .iter()
+        .chain(report.targets.iter())
         .filter_map(|t| {
             if let McpSetupAction::Failed(msg) = &t.action {
                 Some(format!("{} ({}): {msg}", t.provider, t.path.display()))

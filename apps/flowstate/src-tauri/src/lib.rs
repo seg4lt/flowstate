@@ -3981,6 +3981,16 @@ pub fn run() {
                 // and merges entries into its provider-native MCP
                 // injection path.
                 let user_mcp_registry = user_mcp_for_adapters;
+                let mcp_tool_policy = {
+                    let user_config = user_config_for_orch.clone();
+                    zenui_provider_api::McpToolPolicy::new(move || {
+                        let raw = user_config
+                            .get(zenui_provider_api::MCP_ENABLED_TOOL_FAMILIES_CONFIG_KEY)
+                            .ok()
+                            .flatten();
+                        zenui_provider_api::McpToolFamilySet::from_config_value(raw.as_deref())
+                    })
+                };
 
                 // Read the user's preferred provider idle timeout from
                 // `user_config.sqlite` (key: "provider.idle_timeout_mins").
@@ -3997,12 +4007,15 @@ pub fn run() {
                     .unwrap_or(30 * 60);
 
                 config.adapters = vec![
-                    Arc::new(ClaudeSdkAdapter::new_with_orchestration_and_idle_ttl(
-                        flowstate_root.clone(),
-                        Some(ipc_handle.clone()),
-                        Some(user_mcp_registry.clone()),
-                        Some(idle_timeout_secs),
-                    )) as Arc<dyn ProviderAdapter>,
+                    Arc::new(
+                        ClaudeSdkAdapter::new_with_orchestration_and_idle_ttl(
+                            flowstate_root.clone(),
+                            Some(ipc_handle.clone()),
+                            Some(user_mcp_registry.clone()),
+                            Some(idle_timeout_secs),
+                        )
+                        .with_mcp_tool_policy(mcp_tool_policy.clone()),
+                    ) as Arc<dyn ProviderAdapter>,
                     Arc::new(CodexAdapter::new_with_orchestration_and_idle_ttl(
                         flowstate_root.clone(),
                         Some(ipc_handle.clone()),
@@ -4149,6 +4162,7 @@ pub fn run() {
                     observer.clone(),
                     ipc_handle.clone(),
                     user_config_for_orch.clone(),
+                    mcp_tool_policy.clone(),
                     usage_http,
                     daemon_base_url.clone(),
                     open_project_tx.clone(),
