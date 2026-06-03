@@ -15,6 +15,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { activeTerminalRowClasses } from "@/lib/thread-sidebar-selection";
 import type { TerminalNotification } from "@/stores/terminal-store";
 import { BrailleSpinner } from "@/components/chat/braille-spinner";
 import { CopyBranchButton } from "./thread-item";
@@ -26,6 +27,8 @@ interface TerminalItemProps {
   agentSessionId?: string;
   /** True when this tab is both active in its project AND the dock is open. */
   isActive: boolean;
+  /** When another row in the same project is selected, fade this row. */
+  dimmed?: boolean;
   worktreeBranch?: string | null;
   worktreePath?: string | null;
   onClick: () => void;
@@ -39,6 +42,7 @@ export function TerminalItem({
   notification,
   agentSessionId,
   isActive,
+  dimmed = false,
   worktreeBranch = null,
   worktreePath = null,
   onClick,
@@ -89,7 +93,9 @@ export function TerminalItem({
       ) : (
         <SidebarMenuSubButton
           className={cn(
-            "h-7 w-full min-w-0 rounded-r-none",
+            "h-7 w-full min-w-0",
+            dimmed && "opacity-50 hover:opacity-95",
+            isActive && activeTerminalRowClasses(),
             notification === "unread" && !isActive ? "pr-24" : "pr-12",
           )}
           isActive={isActive}

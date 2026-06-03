@@ -29,6 +29,11 @@ import { prefetchSession } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { BrailleSpinner } from "../chat/braille-spinner";
 import { toneForMode } from "@/lib/mode-tone";
+import {
+  ACTIVE_BRAILLE_CURSOR,
+  activeThreadRowClasses,
+  brailleCursorToneClass,
+} from "@/lib/thread-sidebar-selection";
 import { toast } from "@/hooks/use-toast";
 
 function formatTimeAgo(iso: string): string {
@@ -69,6 +74,8 @@ interface ThreadItemProps {
    *  the user activates the thread, so the badge naturally
    *  disappears on click. Always false on the active thread. */
   pendingDone: boolean;
+  /** When another row in the same project is selected, fade this row. */
+  dimmed?: boolean;
   onClick: () => void;
 }
 
@@ -82,6 +89,7 @@ export function ThreadItem({
   running,
   awaitingInput,
   pendingDone,
+  dimmed = false,
   onClick,
 }: ThreadItemProps) {
   const { state, send, renameSession } = useApp();
@@ -177,7 +185,9 @@ export function ThreadItem({
       ) : (
         <SidebarMenuSubButton
           className={cn(
-            "h-7 w-full min-w-0 rounded-r-none",
+            "h-7 w-full min-w-0",
+            isActive && activeThreadRowClasses(),
+            dimmed && "opacity-50 hover:opacity-95",
             // pr-12 leaves room for the absolute hover-buttons (~46px)
             // and the short "12m" timestamp. The "Need Response" chip
             // is much wider (~90px), so when it's visible we bump the
@@ -193,6 +203,17 @@ export function ThreadItem({
             setEditing(true);
           }}
         >
+          {isActive && !running && (
+            <span
+              aria-hidden
+              className={cn(
+                "shrink-0 font-mono text-sm leading-none tabular-nums",
+                brailleCursorToneClass(spinnerTone),
+              )}
+            >
+              {ACTIVE_BRAILLE_CURSOR}
+            </span>
+          )}
           {running && (
             <BrailleSpinner
               tone={spinnerTone}
@@ -280,7 +301,12 @@ export function ThreadItem({
               </TooltipContent>
             </Tooltip>
           )}
-          <span className="flex-1 truncate text-xs">
+          <span
+            className={cn(
+              "flex-1 truncate text-xs",
+              isActive && "font-semibold text-foreground",
+            )}
+          >
             {title || "New thread"}
           </span>
         </SidebarMenuSubButton>
@@ -304,7 +330,10 @@ export function ThreadItem({
               ? "pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-blue-100 px-1.5 py-0.5 text-[10px] font-medium text-blue-600 transition-opacity group-hover/thread:opacity-0 dark:bg-blue-900/40 dark:text-blue-400"
               : pendingDone && !isActive
                 ? "pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-green-100 px-1.5 py-0.5 text-[10px] font-medium text-green-600 transition-opacity group-hover/thread:opacity-0 dark:bg-green-900/40 dark:text-green-400"
-                : "pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground transition-opacity group-hover/thread:opacity-0"
+                : cn(
+                    "pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground transition-opacity group-hover/thread:opacity-0",
+                    isActive && "opacity-30",
+                  )
           }
         >
           {awaitingInput && !isActive

@@ -615,6 +615,15 @@ function AppSidebarBody() {
     | { kind: "terminal"; terminal: TerminalThread };
 
   const terminalSortableId = (terminalId: string) => `terminal:${terminalId}`;
+  function sidebarListHasActiveRow(rows: SidebarThreadRow[]): boolean {
+    return rows.some((row) => {
+      if (row.kind === "terminal") {
+        return location.pathname === `/terminal/${row.terminal.id}`;
+      }
+      return state.activeSessionId === row.session.sessionId;
+    });
+  }
+
   const rowSortableId = (row: SidebarThreadRow): string =>
     row.kind === "session"
       ? row.session.sessionId
@@ -913,17 +922,20 @@ function AppSidebarBody() {
                   </div>
                   <CollapsibleContent>
                     <SidebarMenuSub>
-                      <SortableContext
-                        items={mergedThreadRows(
+                      {(() => {
+                        const generalRows = mergedThreadRows(
                           unassigned,
                           terminalRowsForProject(NO_PROJECT_KEY),
-                        ).map(rowSortableId)}
+                        );
+                        const generalHasActiveRow =
+                          sidebarListHasActiveRow(generalRows);
+                        return (
+                          <>
+                      <SortableContext
+                        items={generalRows.map(rowSortableId)}
                         strategy={verticalListSortingStrategy}
                       >
-                        {mergedThreadRows(
-                          unassigned,
-                          terminalRowsForProject(NO_PROJECT_KEY),
-                        ).map((row) => {
+                        {generalRows.map((row) => {
                           if (row.kind === "terminal") {
                             const thread = row.terminal;
                             const isActive =
@@ -940,6 +952,7 @@ function AppSidebarBody() {
                                   notification={thread.notification}
                                   agentSessionId={thread.agentSessionId}
                                   isActive={isActive}
+                                  dimmed={generalHasActiveRow && !isActive}
                                   worktreeBranch={wt.branch}
                                   worktreePath={wt.path}
                                   onClick={() => handleTerminalClick(thread.id)}
@@ -956,6 +969,8 @@ function AppSidebarBody() {
                           }
                           const session = row.session;
                           const wt = worktreeInfo(session);
+                          const isActive =
+                            state.activeSessionId === session.sessionId;
                           return (
                             <SortableThread
                               key={session.sessionId}
@@ -966,9 +981,8 @@ function AppSidebarBody() {
                                 sessionId={session.sessionId}
                                 title={sessionTitle(session.sessionId)}
                                 updatedAt={session.updatedAt}
-                                isActive={
-                                  state.activeSessionId === session.sessionId
-                                }
+                                isActive={isActive}
+                                dimmed={generalHasActiveRow && !isActive}
                                 worktreeBranch={wt.branch}
                                 worktreePath={wt.path}
                                 running={session.status === "running"}
@@ -993,6 +1007,9 @@ function AppSidebarBody() {
                           </span>
                         </SidebarMenuSubItem>
                       )}
+                          </>
+                        );
+                      })()}
                     </SidebarMenuSub>
                   </CollapsibleContent>
                 </SidebarMenuItem>
@@ -1069,17 +1086,19 @@ function AppSidebarBody() {
                           </div>
                           <CollapsibleContent>
                             <SidebarMenuSub>
-                              <SortableContext
-                                items={mergedThreadRows(
+                              {(() => {
+                                const projectRows = mergedThreadRows(
                                   threads,
                                   terminalRowsForProject(project.projectId),
-                                ).map(rowSortableId)}
+                                );
+                                const projectHasActiveRow =
+                                  sidebarListHasActiveRow(projectRows);
+                                return (
+                              <SortableContext
+                                items={projectRows.map(rowSortableId)}
                                 strategy={verticalListSortingStrategy}
                               >
-                                {mergedThreadRows(
-                                  threads,
-                                  terminalRowsForProject(project.projectId),
-                                ).map((row) => {
+                                {projectRows.map((row) => {
                                   if (row.kind === "terminal") {
                                     const thread = row.terminal;
                                     const isActive =
@@ -1099,6 +1118,7 @@ function AppSidebarBody() {
                                           notification={thread.notification}
                                           agentSessionId={thread.agentSessionId}
                                           isActive={isActive}
+                                          dimmed={projectHasActiveRow && !isActive}
                                           worktreeBranch={wt.branch}
                                           worktreePath={wt.path}
                                           onClick={() =>
@@ -1122,6 +1142,8 @@ function AppSidebarBody() {
                                   }
                                   const session = row.session;
                                   const wt = worktreeInfo(session);
+                                  const isActive =
+                                    state.activeSessionId === session.sessionId;
                                   // Worktree threads roll up under the
                                   // PARENT project visually, so the
                                   // groupId must be the parent id (what
@@ -1143,10 +1165,8 @@ function AppSidebarBody() {
                                         sessionId={session.sessionId}
                                         title={sessionTitle(session.sessionId)}
                                         updatedAt={session.updatedAt}
-                                        isActive={
-                                          state.activeSessionId ===
-                                          session.sessionId
-                                        }
+                                        isActive={isActive}
+                                        dimmed={projectHasActiveRow && !isActive}
                                         worktreeBranch={wt.branch}
                                         worktreePath={wt.path}
                                         running={session.status === "running"}
@@ -1164,6 +1184,8 @@ function AppSidebarBody() {
                                   );
                                 })}
                               </SortableContext>
+                                );
+                              })()}
                               {threads.length === 0 && terminalRowsForProject(project.projectId).length === 0 && (
                                 <SidebarMenuSubItem>
                                   <span className="px-2 py-1 text-xs text-muted-foreground">
@@ -1231,7 +1253,7 @@ function AppSidebarBody() {
                                         className="group/thread -mr-6"
                                       >
                                         <SidebarMenuSubButton
-                                          className="h-7 w-full min-w-0 cursor-pointer rounded-r-none pr-12"
+                                          className="h-7 w-full min-w-0 cursor-pointer pr-12"
                                           onClick={() =>
                                             handleThreadClick(session.sessionId)
                                           }
@@ -1324,7 +1346,7 @@ function AppSidebarBody() {
                                       className="group/terminal-archive -mr-6"
                                     >
                                       <SidebarMenuSubButton
-                                        className="h-7 w-full min-w-0 cursor-pointer rounded-r-none pr-8"
+                                        className="h-7 w-full min-w-0 cursor-pointer pr-8"
                                         isActive={
                                           location.pathname ===
                                           `/terminal-archive/${archive.id}`
