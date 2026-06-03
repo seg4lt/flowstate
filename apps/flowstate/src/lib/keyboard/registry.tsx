@@ -158,6 +158,8 @@ export const ADD_PROJECT_EVENT = "flowstate:add-project";
 // user reaching for the mouse after a ⌘⇧M / ⌘⇧E + Enter selection.
 // The chat-input component listens and refocuses its textarea.
 export const FOCUS_CHAT_INPUT_EVENT = "flowstate:focus-chat-input";
+export const OPEN_COMMAND_PALETTE_EVENT = "flowstate:open-command-palette";
+export const COPY_TRANSCRIPT_EVENT = "flowstate:copy-transcript";
 
 function cycleThread(ctx: ShortcutCtx, direction: 1 | -1): void {
   const list = ctx.projectSessions;
@@ -407,6 +409,15 @@ export const SHORTCUTS: Shortcut[] = [
         ctx.notify?.("Thread archived");
       }
     },
+  },
+  {
+    id: "command-palette",
+    label: "Open command palette",
+    defaultBinding: "mod+k",
+    group: "Navigation",
+    fireInTextInputs: true,
+    run: () =>
+      window.dispatchEvent(new CustomEvent(OPEN_COMMAND_PALETTE_EVENT)),
   },
   {
     id: "show-shortcuts",

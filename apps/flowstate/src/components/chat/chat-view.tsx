@@ -10,6 +10,7 @@ import {
   TOGGLE_DIFF_EVENT,
   TOGGLE_CODE_VIEW_EVENT,
   OPEN_CODE_VIEW_EVENT,
+  COPY_TRANSCRIPT_EVENT,
 } from "@/lib/keyboard-shortcuts";
 import { CodeView, type SearchMode } from "@/components/code/code-view";
 import { useApp, useSessionCommandCatalog } from "@/stores/app-store";
@@ -1043,6 +1044,27 @@ export function ChatView({ sessionId }: { sessionId: string }) {
     window.addEventListener(TOGGLE_DIFF_EVENT, toggleDiff);
     return () => window.removeEventListener(TOGGLE_DIFF_EVENT, toggleDiff);
   }, [toggleDiff]);
+
+  // Copy transcript to clipboard. Dispatched by the command palette
+  // (⌘K → "Copy transcript"). ChatView owns the turns data so it
+  // handles the copy rather than lifting turns up to a shared context.
+  React.useEffect(() => {
+    function handleCopyTranscript() {
+      if (turns.length === 0) {
+        toast({ description: "No transcript to copy", duration: 2000 });
+        return;
+      }
+      const text = turns
+        .map((t) => `[User]\n${t.input}\n\n[Assistant]\n${t.output}`)
+        .join("\n\n---\n\n");
+      void navigator.clipboard.writeText(text).then(() => {
+        toast({ description: "Transcript copied to clipboard", duration: 2000 });
+      });
+    }
+    window.addEventListener(COPY_TRANSCRIPT_EVENT, handleCopyTranscript);
+    return () =>
+      window.removeEventListener(COPY_TRANSCRIPT_EVENT, handleCopyTranscript);
+  }, [turns]);
 
   // Look up the active session first, then fall back to the archived
   // list so the chat view can render read-only history for an archived

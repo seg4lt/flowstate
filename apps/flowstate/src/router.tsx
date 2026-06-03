@@ -43,6 +43,7 @@ import { routeDockScopeIdFromPathname } from "@/lib/route-context";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
 import { ShortcutsDialog } from "@/lib/keyboard-shortcuts";
 import { ProjectPicker } from "@/components/project/project-picker";
+import { CommandPalette } from "@/components/command-palette/command-palette";
 
 const SIDEBAR_WIDTH_KEY = "flowstate:sidebar-width";
 const SIDEBAR_MIN_WIDTH = 200;
@@ -477,6 +478,7 @@ function AppShell() {
         open={projectPickerOpen}
         onOpenChange={setProjectPickerOpen}
       />
+      <CommandPalette />
     </TooltipProvider>
   );
 }

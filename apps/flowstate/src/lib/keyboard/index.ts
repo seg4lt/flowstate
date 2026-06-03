@@ -17,6 +17,8 @@ export {
   OPEN_EFFORT_PICKER_EVENT,
   ADD_PROJECT_EVENT,
   FOCUS_CHAT_INPUT_EVENT,
+  OPEN_COMMAND_PALETTE_EVENT,
+  COPY_TRANSCRIPT_EVENT,
   effectiveBinding,
   detectConflicts,
 } from "./registry";
