@@ -8,6 +8,7 @@
 
 import {
   CopilotClient,
+  RuntimeConnection,
   type PermissionRequest,
   type PermissionRequestResult,
 } from '@github/copilot-sdk';
@@ -509,10 +510,10 @@ class CopilotBridge {
 
     console.error(`[bridge] Resolved copilot CLI at: ${copilotPath}`);
 
-    // Create client with system CLI
+    // Create client with system CLI (SDK 1.0+: `connection` replaces
+    // `useStdio` + `cliPath`).
     this.client = new CopilotClient({
-      useStdio: true,
-      cliPath: copilotPath,
+      connection: RuntimeConnection.forStdio({ path: copilotPath }),
       logLevel: 'info',
     });
 

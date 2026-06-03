@@ -17,7 +17,7 @@
 //!
 //! ## Coverage
 //!
-//! `/doc` is **partial** as of 1.14.41 — it covers only the auth
+//! `/doc` is **partial** as of 1.14.46 — it covers only the auth
 //! and logging endpoints (operation IDs `auth.set`, `auth.remove`,
 //! `app.log`). The session, event-stream, agent, and permission
 //! endpoints we actually depend on are **not** in the spec; for

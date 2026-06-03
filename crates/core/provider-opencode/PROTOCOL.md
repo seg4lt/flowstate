@@ -3,7 +3,7 @@
 The opencode server protocol isn't fully documented outside opencode's own
 TypeScript SDK. This file is the accumulated reverse-engineering notes from
 driving a real `opencode serve` subprocess — every shape here was confirmed
-against opencode **`1.14.41`** (re-baselined from `1.4.3`) via the probe
+against opencode **`1.14.46`** (re-baselined from `1.4.3`) via the probe
 scripts at `/tmp/opencode-probe/` and the live `GET /doc` introspection
 endpoint described in the next section.
 
@@ -40,9 +40,9 @@ GET /doc
 }
 ```
 
-Two important caveats discovered during the 1.14.41 re-baseline:
+Two important caveats discovered during the 1.14.46 re-baseline:
 
-- **`/doc` is partial.** As of 1.14.41 it advertises only `auth.set`,
+- **`/doc` is partial.** As of 1.14.46 it advertises only `auth.set`,
   `auth.remove`, and `app.log`. Every endpoint flowstate actually depends on
   (`/session`, `/session/{id}/prompt_async`, `/event`, `/agent`,
   `/config/providers`, `/session/{id}/permissions/{permID}`,
@@ -59,7 +59,7 @@ the SPA shell HTML — they are caught by the web-UI fallback route, not real
 spec endpoints. **`/doc` is the only working spec URL.**
 
 The committed fixture at
-`tests/fixtures/openapi-1.14.41.json` is the snapshot for the current baseline;
+`tests/fixtures/openapi-1.14.46.json` is the snapshot for the current baseline;
 re-curl it on every upgrade and `git diff` to see what shifted.
 
 ---
@@ -99,18 +99,18 @@ All requests require basic auth.
 |--------|------|---------|--------------|----------|
 | `GET` | `/app` | Liveness probe. Returns the web-UI HTML, but a 2xx is the only signal we need. | — | `200 OK` (HTML) |
 | `GET` | `/config/providers` | Model catalogue (providers × models + capabilities + costs). | — | `200 OK` JSON — see "Model catalogue shape" below |
-| `POST` | `/session` | Create a new opencode session. | `{ directory, model?: {id, providerID, modelID?}, permission? }` + **`x-opencode-directory: <urlencoded>` header** required for tool dispatch. | `200 OK` JSON `{ id, slug, version, projectID, directory, title, time: { created, updated } }`. The `version` field is the **opencode binary version** (e.g. `"1.14.41"`) — usable for runtime compatibility checks without a separate `opencode --version` shell-out. |
+| `POST` | `/session` | Create a new opencode session. | `{ directory, model?: {id, providerID, modelID?}, permission? }` + **`x-opencode-directory: <urlencoded>` header** required for tool dispatch. | `200 OK` JSON `{ id, slug, version, projectID, directory, title, time: { created, updated } }`. The `version` field is the **opencode binary version** (e.g. `"1.14.46"`) — usable for runtime compatibility checks without a separate `opencode --version` shell-out. |
 | `PATCH` | `/session/{id}` | Update a session's persistent fields. **Only `permission` actually persists** — see "Updating session permissions" below. Other fields (`model`, `variant`, `agent`) are silently ignored: opencode returns `200 OK` and the session row is unchanged. | `{ permission?: [...] }` | `200 OK` JSON — the (possibly-unchanged) session row. |
 | `POST` | `/session/{id}/prompt_async` | Enqueue a user prompt. All streaming arrives via SSE. **`x-opencode-directory: <urlencoded>` header is required** — without it tools run in `process.cwd()` of the opencode server. | `{ parts: [{type: "text", text}], model?: {providerID, modelID, id?}, variant?, agent? }` | `204 No Content` (or `200`) |
 | `GET` | `/agent` | List available opencode agents (one entry per built-in agent). | — | `200 OK` JSON array |
 | `POST` | `/session/{id}/abort` | Interrupt an in-flight turn. Idempotent. | `{}` | `200 OK` or `204` |
-| `POST` | `/session/{id}/permissions/{permissionID}` | Answer a pending `permission.asked` event. | `{ response: "once" \| "always" \| "reject" }` — body field is **`response`**, not `reply`. Opencode 1.14.41 schema-validates against this exact key; sending `{"reply": …}` returns 400 and the tool that asked for the prompt stays wedged at `pending` forever. | `200 OK` body literal `true` |
+| `POST` | `/session/{id}/permissions/{permissionID}` | Answer a pending `permission.asked` event. | `{ response: "once" \| "always" \| "reject" }` — body field is **`response`**, not `reply`. Opencode 1.14.46 schema-validates against this exact key; sending `{"reply": …}` returns 400 and the tool that asked for the prompt stays wedged at `pending` forever. | `200 OK` body literal `true` |
 | `POST` | `/question/{id}/reply` | Answer a pending `question.asked` event. Note the lack of `/session/` prefix — opencode's question endpoints are session-agnostic. | `{ requestID, answers: [[label, ...], ...] }` (one inner array per question the event carried) | `200 OK` |
-| `GET` | `/event` | Subscribe to the SSE event stream. **Scoped by `x-opencode-directory` header** — opencode 1.14.41 only delivers events from sessions whose directory matches the subscribing request. One reader per project directory; multiple concurrent SSE clients on a single server work fine. | — | `text/event-stream` |
+| `GET` | `/event` | Subscribe to the SSE event stream. **Scoped by `x-opencode-directory` header** — opencode 1.14.46 only delivers events from sessions whose directory matches the subscribing request. One reader per project directory; multiple concurrent SSE clients on a single server work fine. | — | `text/event-stream` |
 
 ### `x-opencode-directory` — the per-request working-directory header
 
-Opencode 1.14.41 resolves the per-request working directory via a server-side
+Opencode 1.14.46 resolves the per-request working directory via a server-side
 middleware that reads, in order:
 
 1. `?directory=<urlencoded-path>` query parameter
@@ -220,7 +220,7 @@ PATCH /session/ses_abc
   (`POST /session/{id}/permission`, `PUT /session/{id}/permission`,
   `POST /session/{id}/permissions`) all fall through to the SPA HTML
   404. `PATCH /session/{id}` is the only one that actually rewrites.
-- Effect is immediate. Live probe (1.14.41): a session created with
+- Effect is immediate. Live probe (1.14.46): a session created with
   `bash: ask`, then PATCHed to `*: allow`, runs the next bash tool to
   completion without firing `permission.asked`.
 - The adapter calls this once per `execute_turn` to reconcile the
@@ -232,7 +232,7 @@ PATCH /session/ses_abc
 ### What PATCH does *not* do
 
 The same endpoint silently accepts (and silently ignores) `model`,
-`variant`, and `agent`. Live probe (1.14.41):
+`variant`, and `agent`. Live probe (1.14.46):
 
 ```bash
 # session was created with model=opencode/gpt-5-nano
@@ -259,7 +259,7 @@ This shape difference is why the adapter:
   body, because opencode treats those as per-turn parameters.
 
 Known permission categories — the set has expanded since 1.4.3.
-Live-confirmed against 1.14.41 by enumerating `permission.permission` across
+Live-confirmed against 1.14.46 by enumerating `permission.permission` across
 every entry returned by `GET /agent`:
 
 | Category | Notes |
@@ -295,7 +295,7 @@ Our `PermissionMode → ruleset` mapping lives in
 ## Agents (`GET /agent`)
 
 Opencode ships a small registry of built-in agents. Probe-captured
-list as of `1.14.41` (unchanged from `1.4.3`):
+list as of `1.14.46` (unchanged from `1.4.3`):
 
 | Name | Description |
 |------|-------------|
@@ -550,7 +550,7 @@ The live test requires `opencode` on PATH and network access to
   above. (No HTML swagger wrapper; `/scalar`, `/reference`, `/openapi.json`,
   etc. are SPA-shell fallbacks, not real endpoints.) Note the spec is
   **partial** — it covers `auth.set`, `auth.remove`, `app.log` only as of
-  1.14.41; the session/event/permission/agent endpoints are
+  1.14.46; the session/event/permission/agent endpoints are
   un-schematized and discovered empirically.
 - Generated TypeScript SDK (mirrors the same partial spec):
   <https://www.npmjs.com/package/@opencode-ai/sdk>

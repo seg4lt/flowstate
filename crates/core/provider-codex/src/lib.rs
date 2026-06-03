@@ -1135,7 +1135,7 @@ fn codex_models() -> Vec<ProviderModel> {
 
 /// Build the `turn/start` JSON-RPC params payload.
 ///
-/// Codex 0.130.0's `TurnStartParams` is `#[serde(rename_all = "camelCase")]`
+/// Codex 0.136.0's `TurnStartParams` is `#[serde(rename_all = "camelCase")]`
 /// (see `codex-rs/app-server-protocol/src/protocol/v2/turn.rs`), so the
 /// top-level reasoning hint is `effort` (NOT `reasoning_effort`). Older
 /// flowstate revs sent `reasoning_effort`, which serde silently dropped —
@@ -1475,7 +1475,7 @@ mod codex_mcp_tests {
     }
 }
 
-/// Regression tests pinned to the codex 0.130.0 app-server JSON-RPC protocol
+/// Regression tests pinned to the codex 0.136.0 app-server JSON-RPC protocol
 /// (verified against `codex app-server generate-json-schema`). Each one
 /// guards a specific shape change that previously broke the adapter
 /// silently — see /Users/babal/.claude/plans/splendid-watching-zephyr.md
@@ -1486,7 +1486,7 @@ mod codex_protocol_compat_tests {
 
     #[test]
     fn turn_start_uses_effort_field_not_reasoning_effort() {
-        // codex 0.130.0's TurnStartParams is `#[serde(rename_all = "camelCase")]`
+        // codex 0.136.0's TurnStartParams is `#[serde(rename_all = "camelCase")]`
         // so the top-level field is `effort`, not `reasoning_effort`. Sending
         // the snake_case name silently dropped the user's choice.
         let params = build_turn_start_params(
@@ -1503,7 +1503,7 @@ mod codex_protocol_compat_tests {
         );
         assert!(
             params.get("reasoning_effort").is_none(),
-            "snake_case `reasoning_effort` was renamed away in codex 0.130.0"
+            "snake_case `reasoning_effort` was renamed away in codex 0.136.0"
         );
         assert_eq!(
             params.get("threadId").and_then(Value::as_str),
@@ -1543,7 +1543,7 @@ mod codex_protocol_compat_tests {
 
     #[test]
     fn file_change_item_emits_one_event_per_change() {
-        // codex 0.130.0+ groups multi-file edits into a single `fileChange`
+        // codex 0.136.0+ groups multi-file edits into a single `fileChange`
         // item with a `changes: [{path, kind: {type}, diff}]` array.
         let item = json!({
             "id": "fc1",
@@ -1650,7 +1650,7 @@ mod codex_protocol_compat_tests {
     #[test]
     fn parse_codex_thread_goal_round_trip() {
         // Mirrors codex's `ThreadGoalUpdatedNotification.goal` payload
-        // (verified against codex 0.130.0's generated JSON Schema).
+        // (verified against codex 0.136.0's generated JSON Schema).
         let value = json!({
             "threadId": "th_abc",
             "objective": "ship the codex 0.130 fix",
@@ -1725,7 +1725,7 @@ mod codex_protocol_compat_tests {
 
     #[test]
     fn collab_agent_tool_call_is_tool_like() {
-        // codex 0.130.0 renamed `collabToolCall` → `collabAgentToolCall`.
+        // codex 0.136.0 renamed `collabToolCall` → `collabAgentToolCall`.
         // Both must be accepted; display name must come from `tool` (the
         // CollabAgentToolCallThreadItem field) with `toolName` / `name` as
         // fallbacks for older shapes.
@@ -1951,7 +1951,7 @@ async fn map_codex_notification(method: &str, params: &Value, events: &TurnEvent
         //
         // The `goal` payload shape mirrors codex's `ThreadGoal` (see
         // `codex-rs/app-server-protocol/src/protocol/v2/thread.rs:553`
-        // at rust-v0.130.0). `parse_codex_thread_goal` returns `None`
+        // at rust-v0.136.0). `parse_codex_thread_goal` returns `None`
         // on malformed payloads — we drop instead of forwarding a
         // half-built event so the UI never renders a partial goal.
         "thread/goal/updated" => {
@@ -2026,7 +2026,7 @@ fn codex_thread_goal_status_str(status: zenui_provider_api::ThreadGoalStatus) ->
 /// Returns true for Codex item types that map to a tool-call-style entry
 /// in the UI's work log (commands, file changes, MCP tool invocations, etc).
 ///
-/// `collabAgentToolCall` is the codex 0.130.0+ name for what older CLIs
+/// `collabAgentToolCall` is the codex 0.136.0+ name for what older CLIs
 /// emitted as `collabToolCall`; both are accepted so a user pinned to an
 /// older codex isn't broken.
 fn is_tool_like_item_type(item_type: &str) -> bool {
@@ -2082,7 +2082,7 @@ fn tool_item_args(item: &Value) -> Option<Value> {
 /// Translate a Codex `fileChange` item into one or more zenui `FileChange`
 /// events.
 ///
-/// Codex 0.130.0+ groups all file edits from a single apply-patch into one
+/// Codex 0.136.0+ groups all file edits from a single apply-patch into one
 /// `fileChange` item with a `changes: [{ path, kind: { type }, diff }]`
 /// array (see `FileChangeThreadItem` in the v2 schema; introduced by codex
 /// PR #20540). We emit one `ProviderTurnEvent::FileChange` per entry so the

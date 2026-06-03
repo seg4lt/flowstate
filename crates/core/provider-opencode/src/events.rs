@@ -130,7 +130,7 @@ pub struct EventRouter {
     /// without key collisions.
     sessions: Mutex<HashMap<String, SessionState>>,
     /// Working directories we've already spawned an SSE reader for,
-    /// against the current opencode server. Opencode 1.14.41 scopes
+    /// against the current opencode server. Opencode 1.14.46 scopes
     /// the `/event` stream by the request's `x-opencode-directory`
     /// header (or `?directory=` query) — without it, the SSE
     /// subscriber receives only events whose session directory
@@ -244,7 +244,7 @@ impl EventRouter {
     /// Spawn an SSE reader for `directory` against the current
     /// opencode server, if one isn't already running for that dir.
     ///
-    /// Why per-directory: opencode 1.14.41 scopes its `/event` stream
+    /// Why per-directory: opencode 1.14.46 scopes its `/event` stream
     /// by the request's `x-opencode-directory` header. A reader
     /// without that header (or with the wrong value) only receives
     /// events from sessions whose directory matches `process.cwd()`
@@ -296,7 +296,7 @@ impl EventRouter {
 /// `process.cwd()` and only delivers events from sessions whose
 /// directory matches the server's own CWD — see
 /// [`crate::http::OPENCODE_DIRECTORY_HEADER`] (live-probed against
-/// 1.14.41) for the resolver behaviour.
+/// 1.14.46) for the resolver behaviour.
 async fn read_forever(
     router: Arc<EventRouter>,
     client: Arc<OpenCodeClient>,
@@ -583,7 +583,7 @@ async fn dispatch_frame(
                             //   3. status=running, input={...args...}  (heartbeats)
                             //   N. status=completed, input={...args...}, output=…
                             //
-                            // Verified live against opencode 1.14.41 — the
+                            // Verified live against opencode 1.14.46 — the
                             // initial `pending` event always carries an
                             // empty input, because the model hasn't
                             // finished generating the tool-call JSON
@@ -600,7 +600,7 @@ async fn dispatch_frame(
                             // dropped via `open_tool_calls` dedup.
                             //
                             // Tools with genuinely empty args (none
-                            // observed in the wild on 1.14.41 but
+                            // observed in the wild on 1.14.46 but
                             // possible on custom MCP tools) still
                             // surface — `running` is enough on its
                             // own. And as a final defence, the
@@ -1243,7 +1243,7 @@ mod tests {
 
     #[tokio::test]
     async fn tool_args_arrive_on_running_event_after_empty_pending() {
-        // Live-probe shape (opencode 1.14.41): the very first `pending`
+        // Live-probe shape (opencode 1.14.46): the very first `pending`
         // event for a tool call carries `input: {}` because the model
         // hasn't finished generating the tool-call JSON yet. Args first
         // appear on the subsequent `running` event. The dispatcher

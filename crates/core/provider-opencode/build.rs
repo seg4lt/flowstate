@@ -5,7 +5,7 @@
 //! spec is OpenAPI **3.1.1**, which `openapiv3` (the parser
 //! `progenitor` builds on) doesn't accept — 3.1 added features like
 //! `propertyNames` and `const` that 3.0 can't represent. Our spec
-//! is also tiny (5 schema components, 3 operations as of 1.14.41), so
+//! is also tiny (5 schema components, 3 operations as of 1.14.46), so
 //! the cost of writing a focused generator is far less than the cost
 //! of patching the spec down to 3.0 every build.
 //!
@@ -38,7 +38,7 @@ use std::path::Path;
 
 /// Path to the committed OpenAPI snapshot, relative to the crate root.
 /// Bump on re-baseline.
-const SPEC_PATH: &str = "tests/fixtures/openapi-1.14.41.json";
+const SPEC_PATH: &str = "tests/fixtures/openapi-1.14.46.json";
 
 fn main() {
     println!("cargo:rerun-if-changed={SPEC_PATH}");
@@ -123,6 +123,20 @@ fn main() {
 /// variant structs and emit a tagged-enum parent.
 type DiscriminatedVariants = BTreeMap<String, (String, String)>;
 
+/// Read the `type` property's discriminator tag from either `const`
+/// (OpenAPI 3.1 idiom) or a single-value `enum` (opencode 1.14.46+).
+fn type_discriminator_tag(type_prop: &Value) -> Option<String> {
+    if let Some(c) = type_prop.get("const").and_then(Value::as_str) {
+        return Some(c.to_string());
+    }
+    if let Some(arr) = type_prop.get("enum").and_then(Value::as_array) {
+        if arr.len() == 1 {
+            return arr[0].as_str().map(str::to_string);
+        }
+    }
+    None
+}
+
 /// Walk every top-level schema looking for `anyOf: [{$ref}, ...]`
 /// patterns where each referenced object has a required `type`
 /// property declaring a `const` string. Those are tagged unions.
@@ -147,11 +161,9 @@ fn find_discriminated_variants(schemas: &serde_json::Map<String, Value>) -> Disc
                 all_have_const = false;
                 break;
             };
-            let const_value = target
-                .pointer("/properties/type/const")
-                .and_then(Value::as_str);
-            match const_value {
-                Some(c) => tags.push((variant.to_string(), c.to_string())),
+            let type_prop = target.pointer("/properties/type");
+            match type_prop.and_then(type_discriminator_tag) {
+                Some(c) => tags.push((variant.to_string(), c)),
                 None => {
                     all_have_const = false;
                     break;
@@ -260,9 +272,8 @@ fn compute_anyof_tags(variants: &[Value]) -> Option<Vec<(String, String)>> {
         let name = r.rsplit('/').next()?.to_string();
         let target = schemas.get(&name)?;
         let tag = target
-            .pointer("/properties/type/const")
-            .and_then(Value::as_str)?
-            .to_string();
+            .pointer("/properties/type")
+            .and_then(type_discriminator_tag)?;
         out.push((name, tag));
     }
     Some(out)

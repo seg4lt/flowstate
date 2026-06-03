@@ -130,7 +130,7 @@
     }
 }
 
-/* WASM terminal host — Ghostty VT rendered via @wterm/dom */
+/* Terminal host — xterm.js rendered in .flowstate-xterm-container */
 .flowstate-terminal-host {
   height: 100%;
   min-height: 0;

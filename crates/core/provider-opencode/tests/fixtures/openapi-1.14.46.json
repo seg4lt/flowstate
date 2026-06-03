@@ -3,7 +3,7 @@
   "info": {
     "title": "opencode",
     "description": "opencode api",
-    "version": "0.0.3"
+    "version": "1.0.0"
   },
   "paths": {
     "/auth/{providerID}": {
@@ -181,78 +181,20 @@
   },
   "components": {
     "schemas": {
-      "BadRequestError": {
-        "type": "object",
-        "properties": {
-          "data": {},
-          "errors": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "propertyNames": {
-                "type": "string"
-              },
-              "additionalProperties": {}
-            }
-          },
-          "success": {
-            "type": "boolean",
-            "const": false
-          }
-        },
-        "required": [
-          "data",
-          "errors",
-          "success"
-        ]
-      },
-      "OAuth": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string",
-            "const": "oauth"
-          },
-          "refresh": {
-            "type": "string"
-          },
-          "access": {
-            "type": "string"
-          },
-          "expires": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "accountId": {
-            "type": "string"
-          },
-          "enterpriseUrl": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "type",
-          "refresh",
-          "access",
-          "expires"
-        ]
-      },
       "ApiAuth": {
         "type": "object",
         "properties": {
           "type": {
             "type": "string",
-            "const": "api"
+            "enum": [
+              "api"
+            ]
           },
           "key": {
             "type": "string"
           },
           "metadata": {
             "type": "object",
-            "propertyNames": {
-              "type": "string"
-            },
             "additionalProperties": {
               "type": "string"
             }
@@ -261,27 +203,8 @@
         "required": [
           "type",
           "key"
-        ]
-      },
-      "WellKnownAuth": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string",
-            "const": "wellknown"
-          },
-          "key": {
-            "type": "string"
-          },
-          "token": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "type",
-          "key",
-          "token"
-        ]
+        ],
+        "additionalProperties": false
       },
       "Auth": {
         "anyOf": [
@@ -295,6 +218,87 @@
             "$ref": "#/components/schemas/WellKnownAuth"
           }
         ]
+      },
+      "BadRequestError": {
+        "type": "object",
+        "required": [
+          "data",
+          "errors",
+          "success"
+        ],
+        "properties": {
+          "data": {},
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            }
+          },
+          "success": {
+            "type": "boolean",
+            "enum": [
+              false
+            ]
+          }
+        }
+      },
+      "OAuth": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "oauth"
+            ]
+          },
+          "refresh": {
+            "type": "string"
+          },
+          "access": {
+            "type": "string"
+          },
+          "expires": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "accountId": {
+            "type": "string"
+          },
+          "enterpriseUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "refresh",
+          "access",
+          "expires"
+        ],
+        "additionalProperties": false
+      },
+      "WellKnownAuth": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "wellknown"
+            ]
+          },
+          "key": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "key",
+          "token"
+        ],
+        "additionalProperties": false
       }
     }
   }

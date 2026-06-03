@@ -1,6 +1,5 @@
 /// <reference types="vitest" />
 import path from "node:path";
-import type { Plugin } from "vite";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
@@ -8,26 +7,9 @@ import tailwindcss from "@tailwindcss/vite";
 // @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
 
-/** @wterm packages ship .map files without source .ts — strip to silence dev noise. */
-function stripWtermSourcemapComments(): Plugin {
-  return {
-    name: "strip-wterm-sourcemaps",
-    enforce: "pre",
-    transform(code, id) {
-      if (!id.includes("@wterm/")) return;
-      if (!id.includes("/dist/") && !id.includes("\\dist\\")) return;
-      if (!/sourceMappingURL=/.test(code)) return;
-      return {
-        code: code.replace(/\n?\/\/# sourceMappingURL=.*$/gm, ""),
-        map: null,
-      };
-    },
-  };
-}
-
 // https://vitejs.dev/config/
 export default defineConfig(async () => ({
-  plugins: [react(), tailwindcss(), stripWtermSourcemapComments()],
+  plugins: [react(), tailwindcss()],
 
   // @pierre/diffs' worker entry uses ES-module code splitting under
   // the hood. Vite's default IIFE format for workers rejects that
@@ -43,11 +25,6 @@ export default defineConfig(async () => ({
     alias: {
       "@": path.resolve(__dirname, "./src"),
     },
-  },
-
-  // WASM cores must not be prebundled.
-  optimizeDeps: {
-    exclude: ["@wterm/dom", "@wterm/core", "@wterm/react"],
   },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`

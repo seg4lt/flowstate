@@ -125,7 +125,7 @@ const GENERATION_METADATA_KEY: &str = "opencode_generation";
 /// was minted. Opencode persists that directory on the session row
 /// and uses it as the cwd for every tool invocation in that session,
 /// for the lifetime of the session — there's no PATCH endpoint that
-/// rewrites it (verified live against 1.14.41: `directory` in a PATCH
+/// rewrites it (verified live against 1.14.46: `directory` in a PATCH
 /// body is silently ignored).
 ///
 /// We stamp it here so [`OpenCodeAdapter::native_id_if_current_generation_and_cwd`]
@@ -666,7 +666,7 @@ impl OpenCodeAdapter {
 
         // SSE readers used to be spawned once per server here. They
         // now spawn lazily in `start_session` / `execute_turn` —
-        // opencode 1.14.41 scopes `/event` by `x-opencode-directory`
+        // opencode 1.14.46 scopes `/event` by `x-opencode-directory`
         // so we need one reader per project directory, not one per
         // server. Reset the per-directory bookkeeping in case this
         // is a respawn after idle-kill (the previous readers will
@@ -763,7 +763,7 @@ impl OpenCodeAdapter {
     /// **Why we strict-match cwd**: opencode persists the session's
     /// `directory` field on the session row and consults it for every
     /// tool invocation. There's no PATCH endpoint that updates it
-    /// (verified live against 1.14.41 — see
+    /// (verified live against 1.14.46 — see
     /// [`DIRECTORY_METADATA_KEY`]). So if we reuse a native session
     /// minted against the wrong directory, every tool call runs in
     /// that wrong directory forever, and the user sees `pwd` /
@@ -1418,7 +1418,7 @@ impl ProviderAdapter for OpenCodeAdapter {
         );
 
         // Make sure an SSE reader is up for this cwd before we mint
-        // the native session. Opencode 1.14.41 scopes `/event` by
+        // the native session. Opencode 1.14.46 scopes `/event` by
         // `x-opencode-directory`; without a directory-scoped reader,
         // events from this session never reach our dispatcher.
         self.event_router
@@ -1528,7 +1528,7 @@ impl ProviderAdapter for OpenCodeAdapter {
         );
 
         // Make sure an SSE reader is up for this cwd before we send
-        // the prompt. Opencode 1.14.41 scopes `/event` by
+        // the prompt. Opencode 1.14.46 scopes `/event` by
         // `x-opencode-directory`; without a directory-scoped reader,
         // the assistant text deltas + `session.idle` for this turn
         // never reach the dispatcher and `wait_for_completion`

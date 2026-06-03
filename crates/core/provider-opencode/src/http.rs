@@ -314,7 +314,7 @@ impl OpenCodeClient {
     /// - `always` — approve now and remember for the session
     /// - `reject` — deny this invocation
     ///
-    /// **Body field is `response`, not `reply`.** Opencode 1.14.41
+    /// **Body field is `response`, not `reply`.** Opencode 1.14.46
     /// schema-validates against this exact key — sending `{"reply":
     /// "once"}` returns 400 with
     /// `path: ["response"], expected "once" | "always" | "reject"`,
@@ -340,7 +340,7 @@ impl OpenCodeClient {
         directory: Option<&str>,
     ) -> Result<(), String> {
         let path = format!("/session/{session_id}/permissions/{permission_id}");
-        // Body field is `response`, not `reply`. Opencode 1.14.41
+        // Body field is `response`, not `reply`. Opencode 1.14.46
         // schema-validates against this exact key — sending `reply`
         // returns 400 with `path: ["response"], expected "once" |
         // "always" | "reject"`. The whole tool flow then wedges
@@ -455,7 +455,7 @@ impl OpenCodeClient {
     /// Opencode persists the permission ruleset on the session row
     /// and consults it for every subsequent tool invocation — so a
     /// stale ruleset means stale prompting behaviour. Verified live
-    /// against opencode 1.14.41:
+    /// against opencode 1.14.46:
     ///
     /// ```text
     /// 1. POST /session  with permission=[{bash:ask}]   → session created
@@ -558,7 +558,7 @@ impl OpenCodeClient {
     }
 }
 
-/// HTTP header opencode 1.14.41 reads to scope a request's working
+/// HTTP header opencode 1.14.46 reads to scope a request's working
 /// directory. The server-side resolver inside `opencode serve`:
 ///
 /// ```js
@@ -815,7 +815,7 @@ fn is_free_model(provider_id: &str, model: &Value) -> bool {
 /// flowstate (one column in the session row, one dropdown value in
 /// the UI) and only materialise the object at the wire boundary.
 ///
-/// **Why all three keys.** Opencode 1.14.41 schema-validates the two
+/// **Why all three keys.** Opencode 1.14.46 schema-validates the two
 /// model-bearing endpoints against *different* shapes:
 ///
 /// - `POST /session` requires `{ id, providerID }` (the `id` field is
@@ -830,7 +830,7 @@ fn is_free_model(provider_id: &str, model: &Value) -> bool {
 /// record.
 ///
 /// `id` carries the flat slug (`"provider/model"`); `providerID` and
-/// `modelID` carry the split halves. Live probe (opencode 1.14.41)
+/// `modelID` carry the split halves. Live probe (opencode 1.14.46)
 /// shows opencode treats `id` as opaque and routes on `providerID`,
 /// but the validator still demands the field be present.
 ///
@@ -879,7 +879,7 @@ mod tests {
 
     #[test]
     fn permission_reply_wire_strs_match_opencode_schema() {
-        // Live probe (opencode 1.14.41): the permission-reply endpoint
+        // Live probe (opencode 1.14.46): the permission-reply endpoint
         // schema-validates `response` against exactly these three
         // strings. Any drift here returns 400 + `expected one of
         // "once"|"always"|"reject"` — the tool that asked for the
@@ -914,7 +914,7 @@ mod tests {
 
     #[test]
     fn permission_reply_body_uses_response_key_not_reply() {
-        // The body field is `response`, not `reply`. Opencode 1.14.41
+        // The body field is `response`, not `reply`. Opencode 1.14.46
         // returns 400 if the wrong key is used — see
         // `respond_to_permission` for the failure-mode write-up. This
         // test reaches into the body construction by re-running the
@@ -923,7 +923,7 @@ mod tests {
         assert!(body.get("response").is_some(), "must use `response` key");
         assert!(
             body.get("reply").is_none(),
-            "must NOT use legacy `reply` key — opencode 1.14.41 rejects it with 400"
+            "must NOT use legacy `reply` key — opencode 1.14.46 rejects it with 400"
         );
         assert_eq!(body["response"], "once");
     }

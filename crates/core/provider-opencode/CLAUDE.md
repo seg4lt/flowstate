@@ -6,9 +6,9 @@ contract; this file is the operator's runbook.
 
 ## Current baseline
 
-- **opencode binary**: `1.14.41`
+- **opencode binary**: `1.14.46`
 - **OpenAPI spec version (`info.version` from `GET /doc`)**: `0.0.3`
-- **Snapshot fixture**: `tests/fixtures/openapi-1.14.41.json`
+- **Snapshot fixture**: `tests/fixtures/openapi-1.14.46.json`
 - **Generated Rust types**: `src/spec.rs` re-exports
   `OUT_DIR/spec_types.rs`, emitted by `build.rs` from the snapshot
   above. Running `cargo build` keeps the types in sync with the
@@ -37,7 +37,7 @@ done
 curl -s "http://127.0.0.1:$PORT/doc" | jq . > /tmp/opencode-doc-live.json
 
 # 2. Diff against the committed snapshot.
-diff -u crates/core/provider-opencode/tests/fixtures/openapi-1.14.41.json \
+diff -u crates/core/provider-opencode/tests/fixtures/openapi-1.14.46.json \
         /tmp/opencode-doc-live.json
 
 # 3. Sanity-check the surfaces /doc does NOT cover (un-schematized
@@ -91,7 +91,7 @@ kill $SERVER_PID
 ## Caveats
 
 - `GET /doc` is **partial** — only `auth.set`, `auth.remove`, `app.log`
-  are covered as of 1.14.41. Empty diff is necessary but not sufficient
+  are covered as of 1.14.46. Empty diff is necessary but not sufficient
   for feature parity; you still need steps 3–5 to catch drift on
   `/session`, `/event`, `/agent`, `/config/providers`, the permission
   endpoints, and the question endpoints.
