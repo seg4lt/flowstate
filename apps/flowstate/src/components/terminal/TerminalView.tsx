@@ -295,6 +295,11 @@ export function TerminalView({ terminalId }: TerminalViewProps) {
   const [codeViewSearchRequest, setCodeViewSearchRequest] = React.useState<{
     mode: SearchMode;
   } | null>(null);
+  const codeViewOpenFileTokenRef = React.useRef(0);
+  const [codeViewOpenFileRequest, setCodeViewOpenFileRequest] = React.useState<{
+    path: string;
+    token: number;
+  } | null>(null);
 
   const setDiffOpenPersisted = React.useCallback(
     (value: React.SetStateAction<boolean>) => {
@@ -330,6 +335,7 @@ export function TerminalView({ terminalId }: TerminalViewProps) {
     setDiffFullscreen(false);
     setCodeViewFullscreen(false);
     setCodeViewSearchRequest(null);
+    setCodeViewOpenFileRequest(null);
     setHeaderDiffs([]);
   }, [terminalId]);
 
@@ -362,6 +368,20 @@ export function TerminalView({ terminalId }: TerminalViewProps) {
       return !v;
     });
   }, [setCodeViewOpenPersisted, setDiffOpenPersisted]);
+
+  const handleOpenFileFromDiff = React.useCallback(
+    (path: string) => {
+      setDiffOpenPersisted(false);
+      setDiffFullscreen(false);
+      diffPanelRef.current?.close();
+      setCodeViewOpenPersisted(true);
+      setCodeViewOpenFileRequest({
+        path,
+        token: ++codeViewOpenFileTokenRef.current,
+      });
+    },
+    [setDiffOpenPersisted, setCodeViewOpenPersisted],
+  );
 
   React.useEffect(() => {
     window.addEventListener(TOGGLE_DIFF_EVENT, toggleDiff);
@@ -772,6 +792,7 @@ export function TerminalView({ terminalId }: TerminalViewProps) {
                 showWhenEmpty
               />
             }
+            onOpenFile={handleOpenFileFromDiff}
           />
         </div>
 
@@ -813,6 +834,7 @@ export function TerminalView({ terminalId }: TerminalViewProps) {
                   isFullscreen={codeViewFullscreen}
                   onToggleFullscreen={() => setCodeViewFullscreen((v) => !v)}
                   searchRequest={codeViewSearchRequest}
+                  openFileRequest={codeViewOpenFileRequest}
                 />
               </div>
               <TerminalReviewCommentsBar

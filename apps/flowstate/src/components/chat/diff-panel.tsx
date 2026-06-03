@@ -1,6 +1,14 @@
 import * as React from "react";
 import { MultiFileDiff } from "@pierre/diffs/react";
-import { ChevronDown, ChevronRight, Maximize2, Minimize2, X } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  Maximize2,
+  Minimize2,
+  RefreshCw,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getGitDiffFile, type GitFileContents } from "@/lib/api";
 import type { DiffStreamStatus } from "@/lib/git-diff-stream";
@@ -40,6 +48,12 @@ interface DiffPanelProps {
   onClose: () => void;
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
+  /** Manual refresh — re-runs the streamed git diff summary and
+   *  invalidates per-file content cache via `refreshKey`. */
+  onRefresh?: () => void;
+  /** Open a changed file in the built-in code editor. Omitted when
+   *  no editor surface is available (caller hides the button). */
+  onOpenFile?: (path: string) => void;
 }
 
 // Content hashes are computed once at fetch time and baked into the
@@ -183,6 +197,8 @@ export function DiffPanel({
   onClose,
   isFullscreen,
   onToggleFullscreen,
+  onRefresh,
+  onOpenFile,
 }: DiffPanelProps) {
   // Participate in the Pierre worker-pool lifecycle: wake the pool
   // if it was killed during long idle, and keep it alive while this
@@ -363,6 +379,17 @@ export function DiffPanel({
               Unified
             </button>
           </div>
+          {onRefresh && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={onRefresh}
+              aria-label="Refresh diff"
+              title="Refresh diff"
+            >
+              <RefreshCw className="h-3 w-3" />
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="icon-xs"
@@ -406,6 +433,7 @@ export function DiffPanel({
               style={style}
               countsPending={isStreaming && d.additions === 0 && d.deletions === 0}
               sessionId={sessionId}
+              onOpenFile={onOpenFile}
             />
           ))
         )}
@@ -428,6 +456,7 @@ interface FileSectionProps {
    *  "+" triggers attach to the right session's pending-comment list.
    *  `null` disables the overlay (renders passthrough). */
   sessionId: string | null;
+  onOpenFile?: (path: string) => void;
 }
 
 // Each file section watches its own visibility via IntersectionObserver.
@@ -445,6 +474,7 @@ const FileSection = React.memo(function FileSection({
   style,
   countsPending,
   sessionId,
+  onOpenFile,
 }: FileSectionProps) {
   const sectionRef = React.useRef<HTMLElement>(null);
   const [hasBeenVisible, setHasBeenVisible] = React.useState(false);
@@ -504,35 +534,48 @@ const FileSection = React.memo(function FileSection({
         className="min-w-0 border-b border-border/50"
         data-diff-path={diff.path}
       >
-      <button
-        type="button"
-        onClick={toggleCollapsed}
-        aria-expanded={!collapsed}
-        className="sticky top-0 z-10 flex min-w-0 w-full items-center gap-2 border-b border-border/40 bg-background/95 px-2 py-1.5 text-left backdrop-blur hover:bg-muted/40"
-        title={diff.path}
-      >
-        {collapsed ? (
-          <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" />
-        ) : (
-          <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
+      <div className="sticky top-0 z-10 flex min-w-0 w-full items-center gap-2 border-b border-border/40 bg-background/95 px-2 py-1.5 backdrop-blur">
+        {onOpenFile && (
+          <Button
+            variant="outline"
+            size="xs"
+            onClick={() => onOpenFile(diff.path)}
+            title={`Open ${diff.path}`}
+          >
+            <ExternalLink className="h-3 w-3" />
+            Open
+          </Button>
         )}
-        <span className="min-w-0 flex-1 truncate font-mono text-[11px]">{diff.path}</span>
-        <span className="shrink-0 tabular-nums text-[10px]">
-          {countsPending ? (
-            <span className="text-muted-foreground">+… −…</span>
+        <button
+          type="button"
+          onClick={toggleCollapsed}
+          aria-expanded={!collapsed}
+          className="flex min-w-0 flex-1 items-center gap-2 text-left hover:opacity-80"
+          title={diff.path}
+        >
+          {collapsed ? (
+            <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" />
           ) : (
-            <>
-              <span className="text-green-600 dark:text-green-400">
-                +{diff.additions}
-              </span>
-              {" "}
-              <span className="text-red-600 dark:text-red-400">
-                −{diff.deletions}
-              </span>
-            </>
+            <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
           )}
-        </span>
-      </button>
+          <span className="min-w-0 flex-1 truncate font-mono text-[11px]">{diff.path}</span>
+          <span className="shrink-0 tabular-nums text-[10px]">
+            {countsPending ? (
+              <span className="text-muted-foreground">+… −…</span>
+            ) : (
+              <>
+                <span className="text-green-600 dark:text-green-400">
+                  +{diff.additions}
+                </span>
+                {" "}
+                <span className="text-red-600 dark:text-red-400">
+                  −{diff.deletions}
+                </span>
+              </>
+            )}
+          </span>
+        </button>
+      </div>
       {!collapsed && (
         <DiffCommentOverlay
           sessionId={sessionId}
@@ -636,6 +679,7 @@ const DiffBody = React.memo(function DiffBody({
         theme: { dark: "pierre-dark", light: "pierre-light" },
         themeType: resolvedTheme,
         diffIndicators: "classic",
+        disableFileHeader: true,
         overflow: "scroll",
         // Skip character-level intra-line diffing on very long
         // lines (minified JS, lockfile rows, …) — the underlying

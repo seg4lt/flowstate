@@ -839,6 +839,11 @@ export function ChatView({ sessionId }: { sessionId: string }) {
   const [codeViewSearchRequest, setCodeViewSearchRequest] = React.useState<
     { mode: SearchMode } | null
   >(null);
+  const codeViewOpenFileTokenRef = React.useRef(0);
+  const [codeViewOpenFileRequest, setCodeViewOpenFileRequest] = React.useState<{
+    path: string;
+    token: number;
+  } | null>(null);
   const setCodeViewOpen = React.useCallback<
     React.Dispatch<React.SetStateAction<boolean>>
   >(
@@ -921,9 +926,11 @@ export function ChatView({ sessionId }: { sessionId: string }) {
         setContextOpen(false);
         setContextFullscreen(false);
         setCodeViewSearchRequest(null);
+        setCodeViewOpenFileRequest(null);
       } else {
         setCodeViewFullscreen(false);
         setCodeViewSearchRequest(null);
+        setCodeViewOpenFileRequest(null);
       }
       return !v;
     });
@@ -936,6 +943,27 @@ export function ChatView({ sessionId }: { sessionId: string }) {
     setCodeViewFullscreen,
     setCodeViewSearchRequest,
   ]);
+
+  const handleOpenFileFromDiff = React.useCallback(
+    (path: string) => {
+      setDiffOpen(false);
+      setDiffFullscreen(false);
+      setContextOpen(false);
+      setContextFullscreen(false);
+      setCodeViewOpen(true);
+      setCodeViewOpenFileRequest({
+        path,
+        token: ++codeViewOpenFileTokenRef.current,
+      });
+    },
+    [
+      setDiffOpen,
+      setDiffFullscreen,
+      setContextOpen,
+      setContextFullscreen,
+      setCodeViewOpen,
+    ],
+  );
 
   // Bridge for the global Mod+Alt+E shortcut. Same indirection
   // pattern as TOGGLE_DIFF_EVENT.
@@ -2122,6 +2150,8 @@ export function ChatView({ sessionId }: { sessionId: string }) {
                 }}
                 isFullscreen={diffFullscreen}
                 onToggleFullscreen={() => setDiffFullscreen((v) => !v)}
+                onRefresh={() => refreshDiffs({ force: true })}
+                onOpenFile={handleOpenFileFromDiff}
               />
             </aside>
           </>
@@ -2200,6 +2230,7 @@ export function ChatView({ sessionId }: { sessionId: string }) {
                 isFullscreen={codeViewFullscreen}
                 onToggleFullscreen={() => setCodeViewFullscreen((v) => !v)}
                 searchRequest={codeViewSearchRequest}
+                openFileRequest={codeViewOpenFileRequest}
               />
             </aside>
           </>

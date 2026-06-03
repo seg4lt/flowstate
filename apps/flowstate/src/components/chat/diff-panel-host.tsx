@@ -78,6 +78,8 @@ export interface DiffPanelHostProps {
   /** Optional footer below the diff body (e.g. terminal-thread review
    *  comment chips). */
   footer?: React.ReactNode;
+  /** Open a changed file in the built-in code editor. */
+  onOpenFile?: (path: string) => void;
 }
 
 /** Renders the right-docked diff pane (including its resize handle)
@@ -100,6 +102,7 @@ export const DiffPanelHost = React.forwardRef<
     minRemainingWidth,
     onDiffsChange,
     footer,
+    onOpenFile,
   } = props;
 
   // `diffRefreshTick` bumps to restart the streamed subscription
@@ -226,6 +229,8 @@ export const DiffPanelHost = React.forwardRef<
             onClose={close}
             isFullscreen={fullscreen}
             onToggleFullscreen={() => onFullscreenChange(!fullscreen)}
+            onRefresh={() => refreshDiffs({ force: true })}
+            onOpenFile={onOpenFile}
           />
         </div>
         {footer}

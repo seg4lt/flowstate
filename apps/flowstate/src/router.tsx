@@ -555,18 +555,32 @@ const codeRoute = createRoute({
   // route's default (files mode).
   validateSearch: (
     search: Record<string, unknown>,
-  ): { mode?: "files" | "content" } => ({
+  ): { mode?: "files" | "content"; file?: string } => ({
     mode:
       search.mode === "content"
         ? "content"
         : search.mode === "files"
           ? "files"
           : undefined,
+    file:
+      typeof search.file === "string" && search.file.trim()
+        ? search.file.trim()
+        : undefined,
   }),
   component: function CodePage() {
     const { sessionId } = useParams({ from: "/code/$sessionId" });
-    const { mode } = codeRoute.useSearch();
-    return <CodeView sessionId={sessionId} initialSearchMode={mode} />;
+    const { mode, file } = codeRoute.useSearch();
+    const openFileRequest = React.useMemo(
+      () => (file ? { path: file, token: 1 } : null),
+      [file],
+    );
+    return (
+      <CodeView
+        sessionId={sessionId}
+        initialSearchMode={mode}
+        openFileRequest={openFileRequest}
+      />
+    );
   },
 });
 

@@ -241,6 +241,11 @@ interface CodeViewProps {
    *  re-sync, but driven by an explicit user-action signal instead
    *  of URL search params. */
   searchRequest?: { mode: SearchMode } | null;
+  /** Open a specific file in the editor. A fresh `token` on each
+   *  request makes the effect re-fire even when the path is unchanged.
+   *  Used by the diff panel's per-file Open button (embedded chat /
+   *  terminal) and by `/code` route search (`?file=…`). */
+  openFileRequest?: { path: string; token: number } | null;
 }
 
 export function CodeView(props: CodeViewProps) {
@@ -752,6 +757,18 @@ export function CodeView(props: CodeViewProps) {
     setSearchMode(props.searchRequest.mode);
     setPaletteOpen(true);
   }, [props.searchRequest]);
+
+  React.useEffect(() => {
+    if (!props.openFileRequest?.path) return;
+    const { path } = props.openFileRequest;
+    tabs.openFile(path);
+    setEditorOpenIntent({
+      path,
+      token: ++nextOpenIntentTokenRef.current,
+    });
+    setPaletteOpen(false);
+    setQuery("");
+  }, [props.openFileRequest]);
 
   // Esc → leave the code view. If the user came from a chat thread,
   // route back to it; otherwise fall through to browser history. Skip

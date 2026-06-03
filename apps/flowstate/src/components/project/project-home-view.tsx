@@ -741,6 +741,23 @@ export function ProjectHomeView({ projectId }: ProjectHomeViewProps) {
               key={diffFor.path}
               worktreePath={diffFor.path}
               onClose={() => setDiffFor(null)}
+              onOpenFile={(relPath) => {
+                const sid = firstSessionPathFor(diffFor.path);
+                if (sid) {
+                  navigate({
+                    to: "/code/$sessionId",
+                    params: { sessionId: sid },
+                    search: { file: relPath },
+                  });
+                  setDiffFor(null);
+                } else {
+                  toast({
+                    description:
+                      "Start a session on this worktree to open files in the editor.",
+                    duration: 4000,
+                  });
+                }
+              }}
             />
           </aside>
         )}
@@ -768,9 +785,11 @@ export function ProjectHomeView({ projectId }: ProjectHomeViewProps) {
 function WorktreeDiffBody({
   worktreePath,
   onClose,
+  onOpenFile,
 }: {
   worktreePath: string;
   onClose: () => void;
+  onOpenFile?: (path: string) => void;
 }) {
   const [refreshTick, setRefreshTick] = React.useState(0);
   const diffStream = useStreamedGitDiffSummary(worktreePath, refreshTick, true);
@@ -799,6 +818,8 @@ function WorktreeDiffBody({
       onClose={onClose}
       isFullscreen={false}
       onToggleFullscreen={() => setRefreshTick((t) => t + 1)}
+      onRefresh={() => setRefreshTick((t) => t + 1)}
+      onOpenFile={onOpenFile}
     />
   );
 }
