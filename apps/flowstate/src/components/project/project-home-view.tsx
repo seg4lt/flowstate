@@ -17,7 +17,12 @@ import {
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { isMacOS } from "@/lib/popout";
 import { useApp } from "@/stores/app-store";
-import { openDefaultTerminalThread } from "@/lib/open-terminal-thread";
+import {
+  openDefaultTerminalThread,
+  openTerminalThread,
+} from "@/lib/open-terminal-thread";
+import { TerminalQuickCommandItems } from "@/components/terminal/terminal-quick-command-items";
+import type { TerminalStartupCommand } from "@/lib/defaults-settings";
 import { BranchSwitcher } from "@/components/chat/branch-switcher";
 import {
   DiffPanel,
@@ -265,7 +270,7 @@ export function ProjectHomeView({ projectId }: ProjectHomeViewProps) {
   // draft route on that project. Provider/model are picked in the
   // chat toolbar — no `start_session` fires here.
   const openDraftOnWorktree = React.useCallback(
-    async (wt: GitWorktree) => {
+    async (wt: GitWorktree, startup?: TerminalStartupCommand) => {
       if (!projectPath) return;
       setOpeningWtPath(wt.path);
       try {
@@ -300,14 +305,25 @@ export function ProjectHomeView({ projectId }: ProjectHomeViewProps) {
           await linkProjectWorktree(wtProjectId, projectId, wt.branch);
         }
 
-        await openDefaultTerminalThread({
+        const terminalArgs = {
           dispatch: terminalDispatch,
           projectKey: wtProjectId,
           cwd: wt.path,
-          title: wt.branch ?? "Terminal",
-          navigate: (terminalId) =>
-            void navigate({ to: "/terminal/$terminalId", params: { terminalId } }),
-        });
+          title: startup?.name ?? wt.branch ?? "Terminal",
+          navigate: (terminalId: string) =>
+            void navigate({
+              to: "/terminal/$terminalId",
+              params: { terminalId },
+            }),
+        };
+        if (startup) {
+          openTerminalThread({
+            ...terminalArgs,
+            initialCommand: startup.command,
+          });
+        } else {
+          await openDefaultTerminalThread(terminalArgs);
+        }
       } catch (err) {
         toast({
           title: "Failed to open terminal",
@@ -651,24 +667,37 @@ export function ProjectHomeView({ projectId }: ProjectHomeViewProps) {
                       >
                         <Terminal className="h-3.5 w-3.5" />
                       </button>
-                      {/* Worktree-row "New thread" button. Goes
-                          straight to the draft route on this
-                          worktree's project — provider/model are
-                          picked in the chat toolbar. */}
-                      <button
-                        type="button"
-                        disabled={isOpening || isRemoving}
-                        onClick={() => void openDraftOnWorktree(wt)}
-                        title={`Open a new terminal in ${label}`}
-                        className="inline-flex h-6 shrink-0 items-center gap-1 rounded-[min(var(--radius-md),10px)] border border-border bg-background px-2 text-xs font-medium outline-none hover:bg-muted hover:text-foreground disabled:opacity-50 dark:border-input dark:bg-input/30 dark:hover:bg-input/50"
-                      >
-                        {isOpening ? (
-                          <Loader2 className="h-3 w-3 animate-spin" />
-                        ) : (
-                          <Terminal className="h-3 w-3" />
-                        )}
-                        New terminal
-                      </button>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            type="button"
+                            disabled={isOpening || isRemoving}
+                            title={`Open a terminal in ${label}`}
+                            className="inline-flex h-6 shrink-0 items-center gap-1 rounded-[min(var(--radius-md),10px)] border border-border bg-background px-2 text-xs font-medium outline-none hover:bg-muted hover:text-foreground disabled:opacity-50 dark:border-input dark:bg-input/30 dark:hover:bg-input/50"
+                          >
+                            {isOpening ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Terminal className="h-3 w-3" />
+                            )}
+                            New terminal
+                            <ChevronDown className="h-3 w-3" />
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-56">
+                          <DropdownMenuItem
+                            onClick={() => void openDraftOnWorktree(wt)}
+                          >
+                            <Terminal className="mr-2 h-3.5 w-3.5" />
+                            New terminal
+                          </DropdownMenuItem>
+                          <TerminalQuickCommandItems
+                            onSelect={(entry) =>
+                              void openDraftOnWorktree(wt, entry)
+                            }
+                          />
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                       <button
                         type="button"
                         aria-label={

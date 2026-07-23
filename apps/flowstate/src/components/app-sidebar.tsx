@@ -80,7 +80,11 @@ import {
   useSidebarDragSuppressed,
 } from "@/components/sidebar/drag-suppression";
 import { ADD_PROJECT_EVENT } from "@/lib/keyboard-shortcuts";
-import { openDefaultTerminalThread } from "@/lib/open-terminal-thread";
+import {
+  openDefaultTerminalThread,
+  openTerminalThread,
+} from "@/lib/open-terminal-thread";
+import { TerminalQuickCommandItems } from "@/components/terminal/terminal-quick-command-items";
 import { prefetchSessionsBackground } from "@/lib/queries";
 import { toast } from "@/hooks/use-toast";
 import { useTerminal, NO_PROJECT_KEY } from "@/stores/terminal-store";
@@ -817,6 +821,22 @@ function AppSidebarBody() {
                           <SquareTerminal className="mr-2 h-3.5 w-3.5" />
                           New terminal
                         </DropdownMenuItem>
+                        <TerminalQuickCommandItems
+                          onSelect={(entry) => {
+                            openTerminalThread({
+                              dispatch: termDispatch,
+                              projectKey: NO_PROJECT_KEY,
+                              cwd: "",
+                              title: entry.name,
+                              initialCommand: entry.command,
+                              navigate: (terminalId) =>
+                                void navigate({
+                                  to: "/terminal/$terminalId",
+                                  params: { terminalId },
+                                }),
+                            });
+                          }}
+                        />
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </div>

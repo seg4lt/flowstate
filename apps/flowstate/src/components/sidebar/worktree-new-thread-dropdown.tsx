@@ -8,6 +8,9 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useApp } from "@/stores/app-store";
@@ -21,7 +24,12 @@ import { CreateWorktreeDialog } from "@/components/project/create-worktree-dialo
 import { samePath } from "@/lib/worktree-utils";
 import { toast } from "@/hooks/use-toast";
 import { useSuppressSidebarDrag } from "./drag-suppression";
-import { openDefaultTerminalThread } from "@/lib/open-terminal-thread";
+import {
+  openDefaultTerminalThread,
+  openTerminalThread,
+} from "@/lib/open-terminal-thread";
+import { TerminalQuickCommandItems } from "@/components/terminal/terminal-quick-command-items";
+import type { TerminalStartupCommand } from "@/lib/defaults-settings";
 
 interface WorktreeAwareNewThreadProps {
   projectId: string;
@@ -84,6 +92,22 @@ function DirectDraftButton({ projectId }: { projectId: string }) {
           <SquareTerminal className="mr-2 h-3.5 w-3.5" />
           New terminal
         </DropdownMenuItem>
+        <TerminalQuickCommandItems
+          onSelect={(entry) => {
+            openTerminalThread({
+              dispatch: termDispatch,
+              projectKey: projectId,
+              cwd: "",
+              title: entry.name,
+              initialCommand: entry.command,
+              navigate: (terminalId) =>
+                void navigate({
+                  to: "/terminal/$terminalId",
+                  params: { terminalId },
+                }),
+            });
+          }}
+        />
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -128,8 +152,9 @@ function WorktreeDropdownInner({
   const currentBranch = branchQuery.data ?? "";
 
   const startThreadOnWorktree = React.useCallback(
-    async (wt: GitWorktree) => {
+    async (wt: GitWorktree, startup?: TerminalStartupCommand) => {
       try {
+        setOpen(false);
         refreshBranchAsync(wt.path);
         const isMain = samePath(wt.path, projectPath);
         let wtProjectId =
@@ -153,14 +178,25 @@ function WorktreeDropdownInner({
           await linkProjectWorktree(wtProjectId, projectId, wt.branch);
         }
 
-        await openDefaultTerminalThread({
+        const terminalArgs = {
           dispatch: termDispatch,
           projectKey: wtProjectId,
           cwd: wt.path,
-          title: wt.branch ?? "Terminal",
-          navigate: (terminalId) =>
-            void navigate({ to: "/terminal/$terminalId", params: { terminalId } }),
-        });
+          title: startup?.name ?? wt.branch ?? "Terminal",
+          navigate: (terminalId: string) =>
+            void navigate({
+              to: "/terminal/$terminalId",
+              params: { terminalId },
+            }),
+        };
+        if (startup) {
+          openTerminalThread({
+            ...terminalArgs,
+            initialCommand: startup.command,
+          });
+        } else {
+          await openDefaultTerminalThread(terminalArgs);
+        }
       } catch (err) {
         toast({
           title: "Failed to open terminal",
@@ -199,6 +235,22 @@ function WorktreeDropdownInner({
           void navigate({ to: "/terminal/$terminalId", params: { terminalId } }),
       });
     })();
+  }
+
+  function openQuickCommandOnMain(name: string, command: string) {
+    setOpen(false);
+    openTerminalThread({
+      dispatch: termDispatch,
+      projectKey: projectId,
+      cwd: projectPath,
+      title: name,
+      initialCommand: command,
+      navigate: (terminalId) =>
+        void navigate({
+          to: "/terminal/$terminalId",
+          params: { terminalId },
+        }),
+    });
   }
 
   return (
@@ -252,6 +304,11 @@ function WorktreeDropdownInner({
                   <SquareTerminal className="mr-2 h-3.5 w-3.5" />
                   New terminal
                 </DropdownMenuItem>
+                <TerminalQuickCommandItems
+                  onSelect={(entry) =>
+                    openQuickCommandOnMain(entry.name, entry.command)
+                  }
+                />
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   onClick={() => {
@@ -276,28 +333,32 @@ function WorktreeDropdownInner({
                   const isMain = samePath(wt.path, projectPath);
                   const label = wt.branch ?? "(detached)";
                   return (
-                    <DropdownMenuItem
-                      key={wt.path}
-                      onClick={() => {
-                        setOpen(false);
-                        void startThreadOnWorktree(wt);
-                      }}
-                    >
-                      <GitBranch className="mr-2 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                      <span className="flex-1 truncate">{label}</span>
-                      {isMain && (
-                        <span className="ml-1.5 rounded bg-muted px-1 py-0.5 text-[9px] font-normal uppercase tracking-wide text-muted-foreground">
-                          main
-                        </span>
-                      )}
-                    </DropdownMenuItem>
+                    <DropdownMenuSub key={wt.path}>
+                      <DropdownMenuSubTrigger>
+                        <GitBranch className="mr-2 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        <span className="flex-1 truncate">{label}</span>
+                        {isMain && (
+                          <span className="ml-1.5 rounded bg-muted px-1 py-0.5 text-[9px] font-normal uppercase tracking-wide text-muted-foreground">
+                            main
+                          </span>
+                        )}
+                      </DropdownMenuSubTrigger>
+                      <DropdownMenuSubContent className="w-56">
+                        <DropdownMenuItem
+                          onClick={() => void startThreadOnWorktree(wt)}
+                        >
+                          <SquareTerminal className="mr-2 h-3.5 w-3.5" />
+                          New terminal
+                        </DropdownMenuItem>
+                        <TerminalQuickCommandItems
+                          onSelect={(entry) =>
+                            void startThreadOnWorktree(wt, entry)
+                          }
+                        />
+                      </DropdownMenuSubContent>
+                    </DropdownMenuSub>
                   );
                 })}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={openTerminalOnMain}>
-                  <SquareTerminal className="mr-2 h-3.5 w-3.5" />
-                  New terminal
-                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   onClick={() => {

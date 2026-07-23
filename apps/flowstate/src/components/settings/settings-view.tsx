@@ -9,9 +9,11 @@ import {
   Monitor,
   Moon,
   Plus,
+  Play,
   RefreshCw,
   Sun,
 } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { isMacOS } from "@/lib/popout";
@@ -89,6 +91,8 @@ import {
   type TerminalStartupCommand,
 } from "@/lib/defaults-settings";
 import { CUSTOM_EDITOR_COMMANDS_CHANGED_EVENT } from "@/lib/editor-commands";
+import { useTerminal, NO_PROJECT_KEY } from "@/stores/terminal-store";
+import { openTerminalThread } from "@/lib/open-terminal-thread";
 import { PLAN_MODE_MUTATING_TOOLS_LABEL } from "@/lib/tool-policy";
 import { ShortcutsDialog } from "@/lib/keyboard";
 import { useContextDisplaySetting } from "@/hooks/use-context-display-setting";
@@ -1973,6 +1977,8 @@ function ClearCacheButton({ path }: { path: string | null }) {
 }
 
 function TerminalStartupCommandsSection() {
+  const navigate = useNavigate();
+  const { dispatch: terminalDispatch } = useTerminal();
   const [commands, setCommands] = React.useState<TerminalStartupCommand[]>([]);
   const [defaultId, setDefaultId] = React.useState<string | null>(null);
   const [newName, setNewName] = React.useState("");
@@ -2025,6 +2031,21 @@ function TerminalStartupCommandsSection() {
     await writeDefaultStartupCommandId(next);
   }
 
+  function handleRun(entry: TerminalStartupCommand) {
+    openTerminalThread({
+      dispatch: terminalDispatch,
+      projectKey: NO_PROJECT_KEY,
+      cwd: "",
+      title: entry.name,
+      initialCommand: entry.command,
+      navigate: (terminalId) =>
+        void navigate({
+          to: "/terminal/$terminalId",
+          params: { terminalId },
+        }),
+    });
+  }
+
   return (
     <div className="flex flex-col">
       {commands.length === 0 ? (
@@ -2044,6 +2065,15 @@ function TerminalStartupCommandsSection() {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleRun(cmd)}
+                className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+                aria-label={`Run ${cmd.name}`}
+              >
+                <Play className="h-3 w-3" />
+                Run
+              </button>
               <button
                 type="button"
                 onClick={() => void handleSetDefault(cmd.id)}
@@ -2251,7 +2281,7 @@ export function SettingsView() {
           </SettingsGroup>
           <SettingsGroup
             title="Terminal"
-            description="Create named quick commands for new terminals. The default command runs automatically when you open one."
+            description="Create named quick commands, run them directly, or choose the command that starts with every new terminal."
           >
             <TerminalStartupCommandsSection />
           </SettingsGroup>

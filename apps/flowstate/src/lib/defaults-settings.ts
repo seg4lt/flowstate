@@ -27,6 +27,8 @@ const CONFIG_KEY_CUSTOM_EDITOR_COMMANDS = "editor.custom_commands";
 const CONFIG_KEY_NEW_THREAD_OPENS_TERMINAL = "defaults.new_thread_opens_terminal";
 const CONFIG_KEY_TERMINAL_STARTUP_COMMANDS = "terminal.startup_commands";
 const CONFIG_KEY_DEFAULT_STARTUP_COMMAND = "terminal.default_startup_command";
+export const TERMINAL_STARTUP_COMMANDS_CHANGED_EVENT =
+  "flowstate:terminal-startup-commands-changed";
 
 // --- Provider-enabled defaults ---
 
@@ -428,6 +430,7 @@ export async function writeTerminalStartupCommands(
 ): Promise<void> {
   try {
     await setUserConfig(CONFIG_KEY_TERMINAL_STARTUP_COMMANDS, JSON.stringify(commands));
+    window.dispatchEvent(new Event(TERMINAL_STARTUP_COMMANDS_CHANGED_EVENT));
   } catch {
     /* storage may be unavailable */
   }
@@ -452,6 +455,7 @@ export async function writeDefaultStartupCommandId(
     } else {
       await setUserConfig(CONFIG_KEY_DEFAULT_STARTUP_COMMAND, id);
     }
+    window.dispatchEvent(new Event(TERMINAL_STARTUP_COMMANDS_CHANGED_EVENT));
   } catch {
     /* storage may be unavailable */
   }
