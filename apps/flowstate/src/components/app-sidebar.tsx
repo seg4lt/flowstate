@@ -14,7 +14,6 @@ import {
   Plus,
   Settings,
   Sparkles,
-  SquarePen,
   SquareTerminal,
   MessageSquare,
   Trash2,
@@ -81,8 +80,7 @@ import {
   useSidebarDragSuppressed,
 } from "@/components/sidebar/drag-suppression";
 import { ADD_PROJECT_EVENT } from "@/lib/keyboard-shortcuts";
-import { useDefaultProvider } from "@/hooks/use-default-provider";
-import { startThreadOnProject } from "@/lib/start-thread";
+import { openDefaultTerminalThread } from "@/lib/open-terminal-thread";
 import { prefetchSessionsBackground } from "@/lib/queries";
 import { toast } from "@/hooks/use-toast";
 import { useTerminal, NO_PROJECT_KEY } from "@/stores/terminal-store";
@@ -218,14 +216,6 @@ function AppSidebarBody() {
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
-  const { defaultProvider, loaded: defaultProviderLoaded } =
-    useDefaultProvider();
-  // Stable notify wrapper for `startThreadOnProject`. The General
-  // pencil is the only call site here; keep the helper hoisted so a
-  // future "new thread" entry inside this component can reuse it.
-  const notifyNewThread = React.useCallback((message: string) => {
-    toast({ title: "New thread", description: message, duration: 4000 });
-  }, []);
   // Red dot on the footer Settings icon when one or more
   // runtime-provisioning phases failed at boot. Drives only the
   // visual indicator below; the Settings page itself renders the
@@ -803,42 +793,25 @@ function AppSidebarBody() {
                           type="button"
                           className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/project:opacity-100"
                           onClick={(e) => e.stopPropagation()}
-                          aria-label="New thread or terminal"
+                          aria-label="New terminal"
                         >
-                          <SquarePen className="h-3.5 w-3.5" />
+                          <SquareTerminal className="h-3.5 w-3.5" />
                         </button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="w-44">
                         <DropdownMenuItem
                           onClick={() => {
-                            void startThreadOnProject({
-                              projectId: undefined,
-                              defaultProvider,
-                              defaultProviderLoaded,
-                              send,
-                              navigate: (sessionId) =>
-                                navigate({
-                                  to: "/chat/$sessionId",
-                                  params: { sessionId },
-                                }),
-                              notify: notifyNewThread,
-                            });
-                          }}
-                        >
-                          <SquarePen className="mr-2 h-3.5 w-3.5" />
-                          New thread
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={() => {
-                            const id = crypto.randomUUID();
-                            termDispatch({
-                              type: "open_terminal_thread",
-                              id,
+                            void openDefaultTerminalThread({
+                              dispatch: termDispatch,
                               projectKey: NO_PROJECT_KEY,
                               cwd: "",
                               title: "Terminal",
+                              navigate: (terminalId) =>
+                                void navigate({
+                                  to: "/terminal/$terminalId",
+                                  params: { terminalId },
+                                }),
                             });
-                            void navigate({ to: "/terminal/$terminalId", params: { terminalId: id } });
                           }}
                         >
                           <SquareTerminal className="mr-2 h-3.5 w-3.5" />

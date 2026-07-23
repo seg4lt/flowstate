@@ -29,9 +29,10 @@ import {
 import { gitBranchListQueryOptions } from "@/lib/queries";
 import { toast } from "@/hooks/use-toast";
 import { useApp } from "@/stores/app-store";
+import { useTerminal } from "@/stores/terminal-store";
 import { CreateWorktreeDialog } from "@/components/project/create-worktree-dialog";
 import { samePath } from "@/lib/worktree-utils";
-import type { ProviderKind } from "@/lib/types";
+import { openDefaultTerminalThread } from "@/lib/open-terminal-thread";
 
 interface BranchSwitcherProps {
   /** Path of the current session's SDK project — terminal/diff/git
@@ -47,10 +48,6 @@ interface BranchSwitcherProps {
    *  folder paths via the `<parent>/worktrees/...` convention and as
    *  the working directory for `git worktree add` / `remove`. */
   parentProjectPath: string;
-  /** Provider + model inherited by any worktree thread we auto-create
-   *  so the new thread uses the same backend as the current one. */
-  provider: ProviderKind;
-  model: string | null;
   onCheckedOut: () => void;
   /** Override the default popover trigger. Used by the project-home
    *  page to render the button as a sized action card instead of the
@@ -63,8 +60,6 @@ export function BranchSwitcher({
   currentBranch,
   parentProjectId,
   parentProjectPath,
-  provider,
-  model,
   onCheckedOut,
   trigger,
 }: BranchSwitcherProps) {
@@ -84,7 +79,8 @@ export function BranchSwitcher({
 
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const { state, send, createProject, linkProjectWorktree } = useApp();
+  const { state, createProject, linkProjectWorktree } = useApp();
+  const { dispatch: terminalDispatch } = useTerminal();
 
   const branchListQuery = useQuery({
     ...gitBranchListQueryOptions(projectPath),
@@ -250,51 +246,26 @@ export function BranchSwitcher({
         await linkProjectWorktree(wtProjectId, parentProjectId, wt.branch);
       }
 
-      const existing = Array.from(state.sessions.values()).find(
-        (s) => s.projectId === wtProjectId,
-      );
-      if (existing) {
-        navigate({
-          to: "/chat/$sessionId",
-          params: { sessionId: existing.sessionId },
-        });
-        toast({
-          title: "Worktree already open",
-          description: wt.branch ?? wt.path,
-          duration: 2500,
-        });
-        setOpen(false);
-        return;
-      }
-
-      const res = await send({
-        type: "start_session",
-        provider,
-        model: model ?? undefined,
-        project_id: wtProjectId,
+      await openDefaultTerminalThread({
+        dispatch: terminalDispatch,
+        projectKey: wtProjectId,
+        cwd: wt.path,
+        title: wt.branch ?? "Terminal",
+        navigate: (terminalId) =>
+          void navigate({
+            to: "/terminal/$terminalId",
+            params: { terminalId },
+          }),
       });
-      if (res?.type === "session_created") {
-        navigate({
-          to: "/chat/$sessionId",
-          params: { sessionId: res.session.sessionId },
-        });
-        toast({
-          title: `Opened worktree ${wt.branch ?? "(detached)"}`,
-          duration: 2500,
-        });
-      }
       setOpen(false);
     },
     [
       state.projects,
       state.projectWorktrees,
-      state.sessions,
       parentProjectId,
-      provider,
-      model,
       createProject,
       linkProjectWorktree,
-      send,
+      terminalDispatch,
       navigate,
     ],
   );

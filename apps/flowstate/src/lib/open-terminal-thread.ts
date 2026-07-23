@@ -1,3 +1,8 @@
+import {
+  readDefaultStartupCommandId,
+  readTerminalStartupCommands,
+} from "@/lib/defaults-settings";
+
 type Dispatch = (action: {
   type: "open_terminal_thread";
   id: string;
@@ -60,4 +65,19 @@ export function openTerminalThread({
     navigate(id);
   }
   return id;
+}
+
+/** Open a terminal thread using the configured default quick command. */
+export async function openDefaultTerminalThread(
+  args: Omit<OpenTerminalThreadArgs, "initialCommand">,
+): Promise<string> {
+  const [commands, defaultId] = await Promise.all([
+    readTerminalStartupCommands(),
+    readDefaultStartupCommandId(),
+  ]);
+  const defaultCommand = commands.find((command) => command.id === defaultId);
+  return openTerminalThread({
+    ...args,
+    initialCommand: defaultCommand?.command,
+  });
 }

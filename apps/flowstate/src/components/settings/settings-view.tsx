@@ -67,7 +67,6 @@ import {
   readDefaultModel,
   writeDefaultModel,
   readDefaultProvider,
-  writeDefaultProvider,
   readStrictPlanMode,
   writeStrictPlanMode,
   readCaffeinate,
@@ -83,8 +82,6 @@ import {
   parseCustomEditorCommands,
   readCustomEditorCommandsRaw,
   writeCustomEditorCommandsRaw,
-  readOpensTerminalByDefault,
-  writeOpensTerminalByDefault,
   readTerminalStartupCommands,
   writeTerminalStartupCommands,
   readDefaultStartupCommandId,
@@ -320,60 +317,15 @@ function CustomEditorCommandsRow() {
 }
 
 function DefaultProviderRow() {
-  const { isProviderEnabled } = useProviderEnabled();
-  const [value, setValue] = React.useState<ProviderKind | "terminal">(DEFAULT_PROVIDER);
-
-  React.useEffect(() => {
-    let cancelled = false;
-    Promise.all([readDefaultProvider(), readOpensTerminalByDefault()]).then(
-      ([savedProvider, opensTerminal]) => {
-        if (cancelled) return;
-        if (opensTerminal) setValue("terminal");
-        else if (savedProvider) setValue(savedProvider);
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const enabledProviders = React.useMemo(
-    () => PROVIDER_ORDER.filter((kind) => isProviderEnabled(kind)),
-    [isProviderEnabled],
-  );
-
-  function handleChange(next: ProviderKind | "terminal") {
-    setValue(next);
-    if (next === "terminal") {
-      void writeOpensTerminalByDefault(true);
-    } else {
-      void writeOpensTerminalByDefault(false);
-      void writeDefaultProvider(next);
-    }
-  }
-
   return (
     <div className="flex items-center gap-3 border-b border-border px-4 py-3 last:border-b-0">
       <div className="min-w-0 flex-1">
-        <div className="text-sm font-medium">Default new thread</div>
+        <div className="text-sm font-medium">Default new terminal</div>
         <div className="mt-0.5 text-xs text-muted-foreground">
-          What opens when you press the new thread button — choose a provider
-          or set it to open a terminal instead.
+          New actions open a terminal in the selected project or worktree.
         </div>
       </div>
-      <select
-        value={value}
-        onChange={(e) => handleChange(e.target.value as ProviderKind | "terminal")}
-        className="h-8 rounded-md border border-input bg-background px-2 text-sm"
-        aria-label="Default new thread"
-      >
-        <option value="terminal">Terminal</option>
-        {enabledProviders.map((kind) => (
-          <option key={kind} value={kind}>
-            {PROVIDER_LABELS[kind]}
-          </option>
-        ))}
-      </select>
+      <span className="text-sm text-muted-foreground">Terminal</span>
     </div>
   );
 }
@@ -2270,7 +2222,7 @@ export function SettingsView() {
               live at the very top so they're impossible to miss when
               the sidebar's red dot draws the user here. Renders
               nothing in the happy path — zero visual cost. */}
-          <ProvisionErrorsBanner />
+          {false && <ProvisionErrorsBanner />}
           <SettingsGroup
             title="Appearance"
             description="Customize how Flowstate looks."
@@ -2288,22 +2240,22 @@ export function SettingsView() {
           </SettingsGroup>
           <SettingsGroup
             title="Defaults"
-            description="Default values for new sessions. These apply across all providers."
+            description="Default values for terminal sessions and editor actions."
           >
             <DefaultProviderRow />
             <CustomEditorCommandsRow />
-            <DefaultEffortRow />
-            <DefaultPermissionModeRow />
-            <StrictPlanModeRow />
-            <DefaultModelRow />
+            {false && <DefaultEffortRow />}
+            {false && <DefaultPermissionModeRow />}
+            {false && <StrictPlanModeRow />}
+            {false && <DefaultModelRow />}
           </SettingsGroup>
           <SettingsGroup
             title="Terminal"
-            description="Named terminal sessions that appear in the provider picker alongside Claude, Codex, etc. Selecting one opens a terminal and runs the command. Set one as default so the New Thread button opens it directly."
+            description="Create named quick commands for new terminals. The default command runs automatically when you open one."
           >
             <TerminalStartupCommandsSection />
           </SettingsGroup>
-          <SettingsGroup
+          {false && <SettingsGroup
             title="Providers"
             description="Toggle which providers are available, and refresh their cached model lists. Models are cached for 24 hours by default."
           >
@@ -2319,13 +2271,13 @@ export function SettingsView() {
                 upgrading={upgradingKind === kind}
               />
             ))}
-          </SettingsGroup>
-          <SettingsGroup
+          </SettingsGroup>}
+          {false && <SettingsGroup
             title="MCP servers"
-            description="Define MCP servers once and Flowstate registers them with every provider that supports MCP (Claude, Codex, Copilot, OpenCode). Backed by ~/.flowstate/mcp.json. Changes apply to new sessions only."
+            description="Configure external tool servers."
           >
             <McpServersPanel />
-          </SettingsGroup>
+          </SettingsGroup>}
           <SettingsGroup
             title="File checkpoints"
             description="Capture a snapshot of each session's workspace at every message so you can revert file edits later. Disk cost is typically a few megabytes per 100 turns on a small project. Turn this off if you'd rather manage rollback with your own git workflow."
@@ -2337,7 +2289,7 @@ export function SettingsView() {
             description="Tune how Flowstate uses your machine's resources."
           >
             <PoolSizeRow />
-            <IdleTimeoutRow />
+            {false && <IdleTimeoutRow />}
           </SettingsGroup>
           {caffeinateSupported && (
             <SettingsGroup
@@ -2353,18 +2305,18 @@ export function SettingsView() {
           >
             <WorktreeBasePathRow />
           </SettingsGroup>
-          <SettingsGroup
+          {false && <SettingsGroup
             title="Command line"
-            description="Install the `flow` CLI, then Install MCP so terminal agents (claude, codex, copilot, opencode, Cursor) can call Flowstate orchestration tools. Run `flow .` from any terminal to open a thread."
+            description="Install command-line integration."
           >
             <CliInstallRow />
-          </SettingsGroup>
-          <SettingsGroup
+          </SettingsGroup>}
+          {false && <SettingsGroup
             title="Provider CLI discovery"
-            description="Where Flowstate looks for provider CLIs (claude, codex, copilot, opencode). The resolver always checks PATH and a curated list of common install locations first — these extra directories are an escape hatch for installs the auto-detection misses, especially on Windows where GUI-launched processes inherit a narrower PATH than your shell."
+            description="Configure extra executable search paths."
           >
             <BinarySearchPathsRow />
-          </SettingsGroup>
+          </SettingsGroup>}
           <SettingsGroup
             title="Diagnostics"
             description="On-disk locations Flowstate uses. Click Reveal to open the folder in Finder / Explorer / your file manager — useful when troubleshooting or sharing logs."
@@ -2375,12 +2327,12 @@ export function SettingsView() {
               description="`flowstate.log` is appended here. Send this file when reporting bugs."
               resolve={getLogDir}
             />
-            <PathRow
+            {false && <PathRow
               label="Runtime cache"
-              description="Embedded Node.js + provider SDK node_modules (~350 MB after first launch). Clear this if a botched first install left the cache in a bad state — Flowstate will redownload on next launch."
+              description="Runtime cache."
               resolve={getCacheDir}
               extraActions={(path) => <ClearCacheButton path={path} />}
-            />
+            />}
           </SettingsGroup>
           <SettingsGroup
             title="Updates"

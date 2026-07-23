@@ -73,6 +73,7 @@ export const PROVIDER_META: Record<ProviderKind, ProviderMeta> = {
 export const PROVIDER_KINDS: readonly ProviderKind[] = (
   Object.entries(PROVIDER_META) as [ProviderKind, ProviderMeta][]
 )
+  .filter(() => false)
   .sort((a, b) => a[1].order - b[1].order)
   .map(([kind]) => kind);
 

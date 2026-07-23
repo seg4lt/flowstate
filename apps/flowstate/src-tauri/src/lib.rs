@@ -89,11 +89,7 @@ use flowstate_app_layer::user_config::{
     ProjectDisplay, ProjectWorktree, SessionDisplay, UserConfigStore,
 };
 use tokio::sync::broadcast::error::RecvError;
-use zenui_provider_api::{OrchestrationIpcHandle, ProviderAdapter, RuntimeEvent};
-use zenui_provider_claude_sdk::ClaudeSdkAdapter;
-use zenui_provider_codex::CodexAdapter;
-use zenui_provider_github_copilot::GitHubCopilotAdapter;
-use zenui_provider_opencode::OpenCodeAdapter;
+use zenui_provider_api::{OrchestrationIpcHandle, RuntimeEvent};
 
 use std::collections::HashMap;
 use std::sync::mpsc;
@@ -3193,93 +3189,6 @@ fn dir_size_best_effort(dir: &std::path::Path) -> u64 {
     total
 }
 
-/// Snapshot of provisioning failures held by the Tauri shell. Each
-/// entry is one phase that failed during `provision_runtimes` (or a
-/// subsequent retry). The Settings page consumes this on mount via
-/// `get_provision_failures` and listens to live `provision` events
-/// thereafter.
-#[derive(Default)]
-struct ProvisionState {
-    inner: std::sync::Mutex<Vec<flowstate_app_layer::provision::ProvisionFailure>>,
-}
-
-impl ProvisionState {
-    fn snapshot(&self) -> Vec<flowstate_app_layer::provision::ProvisionFailure> {
-        self.inner.lock().map(|g| g.clone()).unwrap_or_default()
-    }
-    fn set(&self, v: Vec<flowstate_app_layer::provision::ProvisionFailure>) {
-        if let Ok(mut g) = self.inner.lock() {
-            *g = v;
-        }
-    }
-    fn remove(&self, phase: flowstate_app_layer::provision::ProvisionPhase) {
-        if let Ok(mut g) = self.inner.lock() {
-            g.retain(|f| f.phase != phase);
-        }
-    }
-    fn upsert(&self, failure: flowstate_app_layer::provision::ProvisionFailure) {
-        if let Ok(mut g) = self.inner.lock() {
-            g.retain(|f| f.phase != failure.phase);
-            g.push(failure);
-        }
-    }
-}
-
-/// Read the current set of provisioning failures the Tauri shell is
-/// holding. Returned as plain serializable structs so the React store
-/// can seed `provisionFailures` on mount (covers the case where the
-/// frontend mounts after the splash already dismissed and the live
-/// `provision` events were missed).
-#[tauri::command]
-fn get_provision_failures(
-    state: State<'_, ProvisionState>,
-) -> Vec<flowstate_app_layer::provision::ProvisionFailure> {
-    state.snapshot()
-}
-
-/// Re-run a single provisioning phase on user request (Settings page
-/// "Retry" button). Resolves with `Ok(())` on success and updates
-/// `ProvisionState` accordingly; resolves with `Err(string)` on
-/// failure (the entry stays in the state). Live progress is also
-/// emitted via the `provision` event so any open UI updates inline.
-#[tauri::command]
-async fn retry_provision_phase(
-    app: tauri::AppHandle,
-    state: State<'_, ProvisionState>,
-    phase: String,
-) -> Result<(), String> {
-    let phase = flowstate_app_layer::provision::ProvisionPhase::from_str(&phase)
-        .ok_or_else(|| format!("unknown provisioning phase: {phase}"))?;
-
-    let reporter_handle = app.clone();
-    let result = tokio::task::spawn_blocking(move || {
-        let reporter: Box<flowstate_app_layer::provision::ProvisionReporter> =
-            Box::new(move |event| {
-                if let Err(e) = reporter_handle.emit("provision", &event) {
-                    tracing::debug!(%e, "emit provision retry event failed");
-                }
-            });
-        flowstate_app_layer::provision::retry_phase(phase, &reporter)
-    })
-    .await
-    .map_err(|e| format!("retry task panicked: {e}"))?;
-
-    match result {
-        Ok(()) => {
-            state.remove(phase);
-            Ok(())
-        }
-        Err(e) => {
-            let error = format!("{e:?}");
-            state.upsert(flowstate_app_layer::provision::ProvisionFailure {
-                phase,
-                error: error.clone(),
-            });
-            Err(error)
-        }
-    }
-}
-
 /// Platform-appropriate default location for Flowstate's release-build
 /// log file. Centralised so `init_tracing` and the
 /// `get_log_dir` Tauri command never disagree.
@@ -3391,11 +3300,6 @@ pub fn run() {
         // registered `AtomicBool` and the in-flight grep bails on
         // its next cooperative check.
         .manage(Arc::new(SearchTasks::default()))
-        // Holds the snapshot of provisioning failures seen during
-        // `provision_runtimes()` (and any subsequent retries from the
-        // Settings page). Frontend pulls via `get_provision_failures`
-        // on mount and keeps in sync via `provision` events.
-        .manage(ProvisionState::default())
         .setup(|app| {
             let app_handle = app.handle().clone();
 
@@ -3674,7 +3578,6 @@ pub fn run() {
             // `Send`.
             let user_mcp_registry =
                 zenui_provider_api::UserMcpRegistry::new(&flowstate_root);
-            let user_mcp_for_adapters = user_mcp_registry.clone();
             app.manage(user_mcp_registry);
 
             // Open the usage analytics store — a *third* sqlite file
@@ -3763,13 +3666,6 @@ pub fn run() {
                 }
             });
 
-            // Clone the app handle once for the provisioning reporter
-            // below. The spawn block moves the original; this clone
-            // lives inside the spawn_blocking closure so each
-            // ProvisionEvent can be forwarded to the webview via
-            // `emit("provision", …)`.
-            let provision_app_handle = app.handle().clone();
-
             // Clone for the daemon task's end-of-scope exit trigger.
             // After `graceful_shutdown` + explicit drops complete, the
             // daemon task sets `SHUTDOWN_COMPLETE` and calls
@@ -3786,89 +3682,6 @@ pub fn run() {
             // runtime"; bootstrap_core_async removes that need by
             // letting us share the host runtime.
             tauri::async_runtime::spawn(async move {
-                // Front-load Node.js + provider-SDK node_modules
-                // hydration BEFORE any adapter construction so the
-                // first user-initiated turn can't be the thing that
-                // pays for a 30–90 second first-launch download. On
-                // warm caches every step is a sentinel hit — sub-
-                // millisecond.
-                //
-                // Events get emitted to the webview as a Tauri
-                // `provision` event; the `<ProvisioningSplash />`
-                // component listens and renders a full-screen loading
-                // overlay until the runtime's own `welcome` message
-                // arrives and the app flips to `ready: true`.
-                //
-                // Runs on `spawn_blocking` because everything inside
-                // (`ureq::get`, tar extract, `npm install`) is sync IO
-                // that would otherwise block the tokio worker this
-                // task was scheduled on.
-                let reporter_app_handle = provision_app_handle.clone();
-                let provision_result = tokio::task::spawn_blocking(move || {
-                    let reporter: Box<
-                        flowstate_app_layer::provision::ProvisionReporter,
-                    > = Box::new(move |event| {
-                        // Errors here are not actionable (webview may
-                        // not be fully wired yet during early boot).
-                        // We still log so a missing splash transition
-                        // is debuggable.
-                        if let Err(e) = reporter_app_handle.emit("provision", &event) {
-                            tracing::debug!(%e, "emit provision event failed");
-                        }
-                    });
-                    flowstate_app_layer::provision::provision_runtimes(&reporter)
-                })
-                .await;
-
-                // Provisioning is non-fatal: failures (no network,
-                // npm registry hiccup, etc.) populate the
-                // `ProvisionState` shared with the frontend so the
-                // Settings page can render Retry banners + a red dot
-                // on the sidebar Settings icon. Even with every phase
-                // failed we still boot the daemon — CLI-style providers
-                // (claude-code, etc.) and the rest of the app stay
-                // usable, and the user gets a one-click recovery path
-                // instead of a frozen splash screen.
-                match provision_result {
-                    Ok(outcome) => {
-                        if outcome.failures.is_empty() {
-                            tracing::info!("provision_runtimes completed cleanly");
-                        } else {
-                            for f in &outcome.failures {
-                                tracing::error!(
-                                    phase = %f.phase.as_str(),
-                                    error = %f.error,
-                                    "provisioning phase failed; daemon will boot but provider is unavailable until retried"
-                                );
-                            }
-                        }
-                        if let Some(state) =
-                            provision_app_handle.try_state::<ProvisionState>()
-                        {
-                            state.set(outcome.failures);
-                        }
-                    }
-                    Err(e) => {
-                        // Spawn task panicked — different from a phase
-                        // failure. We still boot but record a synthetic
-                        // failure entry so the user sees something in
-                        // Settings rather than the symptom (every SDK
-                        // provider broken with no explanation).
-                        tracing::error!(%e, "provision_runtimes task panicked");
-                        if let Some(state) =
-                            provision_app_handle.try_state::<ProvisionState>()
-                        {
-                            state.set(vec![
-                                flowstate_app_layer::provision::ProvisionFailure {
-                                    phase:
-                                        flowstate_app_layer::provision::ProvisionPhase::Node,
-                                    error: format!("provisioning task panicked: {e}"),
-                                },
-                            ]);
-                        }
-                    }
-                }
-
                 let mut config = DaemonConfig::with_project_root(flowstate_root.clone());
                 config.idle_timeout = Duration::MAX;
                 // Advertised to every connected client via the
@@ -3949,66 +3762,7 @@ pub fn run() {
                     ctrl
                 };
 
-                // User MCP registry: constructed outside the spawn
-                // (see `let user_mcp_registry = ...` above) and moved
-                // in here for adapter construction. Each adapter takes
-                // a clone; on session spawn it calls
-                // `registry.load()` to read fresh `~/.flowstate/mcp.json`
-                // and merges entries into its provider-native MCP
-                // injection path.
-                let user_mcp_registry = user_mcp_for_adapters;
-
-                // Read the user's preferred provider idle timeout from
-                // `user_config.sqlite` (key: "provider.idle_timeout_mins").
-                // Falls back to 30 minutes when unset or out of range.
-                // Applies to Claude SDK, GitHub Copilot, and OpenCode
-                // bridges. Takes effect immediately — adapters are
-                // constructed once at daemon start each launch.
-                let idle_timeout_secs: u64 = user_config_for_orch
-                    .get("provider.idle_timeout_mins")
-                    .ok()
-                    .flatten()
-                    .and_then(|s| s.parse::<u64>().ok())
-                    .map(|m| m.clamp(5, 480) * 60)
-                    .unwrap_or(30 * 60);
-
-                config.adapters = vec![
-                    Arc::new(ClaudeSdkAdapter::new_with_orchestration_and_idle_ttl(
-                        flowstate_root.clone(),
-                        Some(ipc_handle.clone()),
-                        Some(user_mcp_registry.clone()),
-                        Some(idle_timeout_secs),
-                    )) as Arc<dyn ProviderAdapter>,
-                    Arc::new(CodexAdapter::new_with_orchestration_and_idle_ttl(
-                        flowstate_root.clone(),
-                        Some(ipc_handle.clone()),
-                        Some(user_mcp_registry.clone()),
-                        Some(idle_timeout_secs),
-                    )),
-                    Arc::new(GitHubCopilotAdapter::new_with_orchestration_and_idle_ttl(
-                        flowstate_root.clone(),
-                        Some(ipc_handle.clone()),
-                        Some(user_mcp_registry.clone()),
-                        Some(idle_timeout_secs),
-                    )),
-                    // Opencode runs as a shared-server singleton for
-                    // startup-latency reasons (one `opencode serve`
-                    // child reused across every flowstate-opencode
-                    // session). The shared server's `opencode.json`
-                    // registers the flowstate MCP with a sentinel
-                    // session id so opencode-side agents DO see
-                    // the orchestration tools. Tradeoff: every
-                    // opencode-side tool call arrives at the runtime
-                    // with the same origin.session_id — see the
-                    // docstring on `OPENCODE_SHARED_SESSION_ID` for
-                    // the implications.
-                    Arc::new(OpenCodeAdapter::new_with_orchestration_and_idle_ttl(
-                        flowstate_root.clone(),
-                        Some(ipc_handle.clone()),
-                        Some(user_mcp_registry.clone()),
-                        Some(Duration::from_secs(idle_timeout_secs)),
-                    )),
-                ];
+                config.adapters = Vec::new();
 
                 let core = bootstrap_core_async(&config)
                     .await
@@ -4466,8 +4220,6 @@ pub fn run() {
                         get_log_dir,
                         get_cache_dir,
                         clear_runtime_cache,
-                        get_provision_failures,
-                        retry_provision_phase,
                         install_cli::install_cli,
                         install_cli::install_cli_status,
                         mcp_setup_cmd::install_mcp,

@@ -28,6 +28,5 @@ pub mod caffeinate;
 pub mod git_worktree;
 pub mod http;
 pub mod orchestration_adapters;
-pub mod provision;
 pub mod usage;
 pub mod user_config;

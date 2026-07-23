@@ -18,9 +18,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useApp } from "@/stores/app-store";
-import { useDefaultProvider } from "@/hooks/use-default-provider";
-import { startThreadOnProject } from "@/lib/start-thread";
-import { toast } from "@/hooks/use-toast";
+import { useTerminal } from "@/stores/terminal-store";
+import { openDefaultTerminalThread } from "@/lib/open-terminal-thread";
 
 interface ProjectPickerProps {
   open: boolean;
@@ -55,13 +54,9 @@ export function ProjectPicker({
   open,
   onOpenChange,
 }: ProjectPickerProps) {
-  const { state, send } = useApp();
+  const { state } = useApp();
+  const { dispatch: terminalDispatch } = useTerminal();
   const navigate = useNavigate();
-  const { defaultProvider, loaded: defaultProviderLoaded } =
-    useDefaultProvider();
-  const notify = React.useCallback((message: string) => {
-    toast({ title: "New thread", description: message, duration: 4000 });
-  }, []);
 
   // Paths confirmed to be missing on disk. Worktree directories
   // deleted out-of-band (`git worktree remove`, `rm -rf`, branch
@@ -216,42 +211,33 @@ export function ProjectPicker({
   const handlePick = React.useCallback(
     (row: ProjectRow) => {
       onOpenChange(false);
-      void startThreadOnProject({
-        projectId: row.projectId,
-        defaultProvider,
-        defaultProviderLoaded,
-        send,
-        navigate: (sessionId) =>
+      void openDefaultTerminalThread({
+        dispatch: terminalDispatch,
+        projectKey: row.projectId,
+        cwd: row.path ?? "",
+        title: row.name,
+        navigate: (terminalId) =>
           navigate({
-            to: "/chat/$sessionId",
-            params: { sessionId },
+            to: "/terminal/$terminalId",
+            params: { terminalId },
           }),
-        notify,
       });
     },
-    [
-      navigate,
-      onOpenChange,
-      defaultProvider,
-      defaultProviderLoaded,
-      send,
-      notify,
-    ],
+    [navigate, onOpenChange, terminalDispatch],
   );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg overflow-hidden p-0">
         <DialogHeader className="sr-only">
-          <DialogTitle>New thread</DialogTitle>
+          <DialogTitle>New terminal</DialogTitle>
           <DialogDescription>
-            Pick a project to open a new thread on. Provider and model
-            are picked in the chat toolbar after.
+            Pick a project to open a terminal in.
           </DialogDescription>
         </DialogHeader>
         <Command className="rounded-xl">
           <CommandInput
-            placeholder="Pick a project to start a new thread in…"
+            placeholder="Pick a project to open a terminal in…"
             autoFocus
           />
           <CommandList className="max-h-[60vh]">

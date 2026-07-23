@@ -520,10 +520,10 @@ const indexRoute = createRoute({
             <div className="w-16 shrink-0" data-tauri-drag-region />
           )}
           <SidebarTrigger />
-          <span>No active thread</span>
+          <span>No active terminal</span>
         </header>
         <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
-          Select a thread or create a new one to get started.
+          Select a terminal or create a new one to get started.
         </div>
       </div>
     );

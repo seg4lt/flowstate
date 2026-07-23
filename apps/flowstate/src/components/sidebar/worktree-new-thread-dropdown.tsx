@@ -1,7 +1,7 @@
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { GitBranch, Loader2, Plus, SquarePen, SquareTerminal } from "lucide-react";
+import { GitBranch, Loader2, Plus, SquareTerminal } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -20,13 +20,8 @@ import {
 import { CreateWorktreeDialog } from "@/components/project/create-worktree-dialog";
 import { samePath } from "@/lib/worktree-utils";
 import { toast } from "@/hooks/use-toast";
-import { useDefaultProvider } from "@/hooks/use-default-provider";
-import { startThreadOnProject } from "@/lib/start-thread";
 import { useSuppressSidebarDrag } from "./drag-suppression";
-import {
-  readDefaultStartupCommandId,
-  readTerminalStartupCommands,
-} from "@/lib/defaults-settings";
+import { openDefaultTerminalThread } from "@/lib/open-terminal-thread";
 
 interface WorktreeAwareNewThreadProps {
   projectId: string;
@@ -57,30 +52,17 @@ export function WorktreeAwareNewThread({
 
 function DirectDraftButton({ projectId }: { projectId: string }) {
   const navigate = useNavigate();
-  const { send } = useApp();
   const { dispatch: termDispatch } = useTerminal();
-  const { defaultProvider, opensTerminal, loaded: defaultProviderLoaded } =
-    useDefaultProvider();
-  const notify = React.useCallback((message: string) => {
-    toast({ title: "New thread", description: message, duration: 4000 });
-  }, []);
 
   async function openDefaultTerminal() {
-    const [commands, defaultId] = await Promise.all([
-      readTerminalStartupCommands(),
-      readDefaultStartupCommandId(),
-    ]);
-    const defaultCmd = commands.find((c) => c.id === defaultId);
-    const id = crypto.randomUUID();
-    termDispatch({
-      type: "open_terminal_thread",
-      id,
+    await openDefaultTerminalThread({
+      dispatch: termDispatch,
       projectKey: projectId,
       cwd: "",
       title: "Terminal",
-      initialCommand: defaultCmd?.command,
+      navigate: (terminalId) =>
+        void navigate({ to: "/terminal/$terminalId", params: { terminalId } }),
     });
-    void navigate({ to: "/terminal/$terminalId", params: { terminalId: id } });
   }
 
   return (
@@ -90,47 +72,18 @@ function DirectDraftButton({ projectId }: { projectId: string }) {
           type="button"
           className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/project:opacity-100"
           onClick={(e) => e.stopPropagation()}
-          aria-label="New thread or terminal"
+          aria-label="New terminal"
         >
-          <SquarePen className="h-3.5 w-3.5" />
+          <SquareTerminal className="h-3.5 w-3.5" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-44">
         <DropdownMenuItem
-          onClick={() => {
-            if (opensTerminal) {
-              void openDefaultTerminal();
-              return;
-            }
-            void startThreadOnProject({
-              projectId,
-              defaultProvider,
-              defaultProviderLoaded,
-              send,
-              navigate: (sessionId) =>
-                navigate({
-                  to: "/chat/$sessionId",
-                  params: { sessionId },
-                }),
-              notify,
-            });
-          }}
+          onClick={() => void openDefaultTerminal()}
         >
-          {opensTerminal ? (
-            <SquareTerminal className="mr-2 h-3.5 w-3.5" />
-          ) : (
-            <SquarePen className="mr-2 h-3.5 w-3.5" />
-          )}
-          {opensTerminal ? "New terminal" : "New thread"}
+          <SquareTerminal className="mr-2 h-3.5 w-3.5" />
+          New terminal
         </DropdownMenuItem>
-        {!opensTerminal && (
-          <DropdownMenuItem
-            onClick={() => void openDefaultTerminal()}
-          >
-            <SquareTerminal className="mr-2 h-3.5 w-3.5" />
-            New terminal
-          </DropdownMenuItem>
-        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -147,21 +100,10 @@ function WorktreeDropdownInner({
   const [createWtOpen, setCreateWtOpen] = React.useState(false);
   useSuppressSidebarDrag(createWtOpen);
 
-  const { state, send, createProject, linkProjectWorktree } = useApp();
+  const { state, createProject, linkProjectWorktree } = useApp();
   const { dispatch: termDispatch } = useTerminal();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { defaultProvider, opensTerminal, loaded: defaultProviderLoaded } =
-    useDefaultProvider();
-  const notify = React.useCallback((message: string) => {
-    toast({ title: "New thread", description: message, duration: 4000 });
-  }, []);
-  const navigateToSession = React.useCallback(
-    (sessionId: string) => {
-      navigate({ to: "/chat/$sessionId", params: { sessionId } });
-    },
-    [navigate],
-  );
 
   const refreshBranchAsync = React.useCallback(
     (path: string) => {
@@ -211,17 +153,17 @@ function WorktreeDropdownInner({
           await linkProjectWorktree(wtProjectId, projectId, wt.branch);
         }
 
-        await startThreadOnProject({
-          projectId: wtProjectId,
-          defaultProvider,
-          defaultProviderLoaded,
-          send,
-          navigate: navigateToSession,
-          notify,
+        await openDefaultTerminalThread({
+          dispatch: termDispatch,
+          projectKey: wtProjectId,
+          cwd: wt.path,
+          title: wt.branch ?? "Terminal",
+          navigate: (terminalId) =>
+            void navigate({ to: "/terminal/$terminalId", params: { terminalId } }),
         });
       } catch (err) {
         toast({
-          title: "Failed to open new thread",
+          title: "Failed to open terminal",
           description: String(err),
           duration: 4000,
         });
@@ -235,44 +177,26 @@ function WorktreeDropdownInner({
       createProject,
       linkProjectWorktree,
       refreshBranchAsync,
-      defaultProvider,
-      defaultProviderLoaded,
-      send,
-      navigateToSession,
-      notify,
+      termDispatch,
+      navigate,
     ],
   );
 
   function startThreadOnMain() {
     refreshBranchAsync(projectPath);
-    if (opensTerminal) {
-      openTerminalOnMain();
-      return;
-    }
-    void startThreadOnProject({
-      projectId,
-      defaultProvider,
-      defaultProviderLoaded,
-      send,
-      navigate: navigateToSession,
-      notify,
-    });
+    openTerminalOnMain();
   }
 
   function openTerminalOnMain() {
     setOpen(false);
     void (async () => {
-      const [commands, defaultId] = await Promise.all([
-        readTerminalStartupCommands(),
-        readDefaultStartupCommandId(),
-      ]);
-      const defaultCmd = commands.find((c) => c.id === defaultId);
-      termDispatch({ type: "set_dock_open", open: true, sessionId: null });
-      termDispatch({
-        type: "open_tab",
+      await openDefaultTerminalThread({
+        dispatch: termDispatch,
         projectKey: projectId,
         cwd: projectPath,
-        initialCommand: defaultCmd?.command,
+        title: "Terminal",
+        navigate: (terminalId) =>
+          void navigate({ to: "/terminal/$terminalId", params: { terminalId } }),
       });
     })();
   }
@@ -286,7 +210,7 @@ function WorktreeDropdownInner({
             className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover/project:opacity-100"
             onClick={(e) => e.stopPropagation()}
           >
-            <SquarePen className="h-3.5 w-3.5" />
+            <SquareTerminal className="h-3.5 w-3.5" />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56">
@@ -309,8 +233,8 @@ function WorktreeDropdownInner({
                   startThreadOnMain();
                 }}
               >
-                <SquarePen className="mr-2 h-3.5 w-3.5" />
-                New thread on main
+                <SquareTerminal className="mr-2 h-3.5 w-3.5" />
+                New terminal on main
               </DropdownMenuItem>
             </>
           )}
@@ -325,10 +249,6 @@ function WorktreeDropdownInner({
                     startThreadOnMain();
                   }}
                 >
-                  <SquarePen className="mr-2 h-3.5 w-3.5" />
-                  New thread
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={openTerminalOnMain}>
                   <SquareTerminal className="mr-2 h-3.5 w-3.5" />
                   New terminal
                 </DropdownMenuItem>

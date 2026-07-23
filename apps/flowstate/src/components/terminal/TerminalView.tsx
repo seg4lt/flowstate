@@ -6,7 +6,6 @@ import {
   Check,
   ChevronDown,
   Code,
-  Compass,
   Copy,
   Diff,
   ExternalLink,
@@ -575,14 +574,6 @@ export function TerminalView({ terminalId }: TerminalViewProps) {
           className="ml-auto flex items-center gap-0.5"
           data-tauri-drag-region={false}
         >
-          <Button
-            variant="outline"
-            size="xs"
-            disabled
-            title="Agent context is only available on chat threads"
-          >
-            <Compass className="h-3 w-3" />
-          </Button>
           <Button
             variant={diffOpen ? "secondary" : "outline"}
             size="xs"

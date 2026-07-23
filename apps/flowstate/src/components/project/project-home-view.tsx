@@ -8,7 +8,6 @@ import {
   FolderOpen,
   GitBranch,
   Loader2,
-  MessageSquarePlus,
   Plus,
   Search,
   Terminal,
@@ -18,7 +17,7 @@ import {
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { isMacOS } from "@/lib/popout";
 import { useApp } from "@/stores/app-store";
-import { startThreadOnProject } from "@/lib/start-thread";
+import { openDefaultTerminalThread } from "@/lib/open-terminal-thread";
 import { BranchSwitcher } from "@/components/chat/branch-switcher";
 import {
   DiffPanel,
@@ -44,7 +43,6 @@ import {
   type GitWorktree,
 } from "@/lib/api";
 import { toast } from "@/hooks/use-toast";
-import { useDefaultProvider } from "@/hooks/use-default-provider";
 import { CreateWorktreeDialog } from "@/components/project/create-worktree-dialog";
 import { useTerminal } from "@/stores/terminal-store";
 import { normPath } from "@/lib/worktree-utils";
@@ -64,7 +62,7 @@ interface ProjectHomeViewProps {
 }
 
 export function ProjectHomeView({ projectId }: ProjectHomeViewProps) {
-  const { state, send, dispatch, createProject, linkProjectWorktree } =
+  const { state, dispatch, createProject, linkProjectWorktree } =
     useApp();
   const { dispatch: terminalDispatch } = useTerminal();
   const navigate = useNavigate();
@@ -114,19 +112,6 @@ export function ProjectHomeView({ projectId }: ProjectHomeViewProps) {
   // handler on `loaded` so a fast click during the async window
   // can't silently fall back to whichever provider happens to be
   // first in `state.providers` / first to reach ready.
-  const { defaultProvider, loaded: defaultProviderLoaded } =
-    useDefaultProvider();
-  // Stable notify wrapper for `startThreadOnProject` call sites
-  // below (worktree-pick path, "New thread" header button).
-  const notifyNewThread = React.useCallback((message: string) => {
-    toast({ title: "New thread", description: message, duration: 4000 });
-  }, []);
-  const navigateToSession = React.useCallback(
-    (sessionId: string) => {
-      navigate({ to: "/chat/$sessionId", params: { sessionId } });
-    },
-    [navigate],
-  );
 
   // Threads grouped by the SDK project's filesystem path. Used to
   // render the per-worktree thread chips — each worktree owns its
@@ -315,17 +300,17 @@ export function ProjectHomeView({ projectId }: ProjectHomeViewProps) {
           await linkProjectWorktree(wtProjectId, projectId, wt.branch);
         }
 
-        await startThreadOnProject({
-          projectId: wtProjectId,
-          defaultProvider,
-          defaultProviderLoaded,
-          send,
-          navigate: navigateToSession,
-          notify: notifyNewThread,
+        await openDefaultTerminalThread({
+          dispatch: terminalDispatch,
+          projectKey: wtProjectId,
+          cwd: wt.path,
+          title: wt.branch ?? "Terminal",
+          navigate: (terminalId) =>
+            void navigate({ to: "/terminal/$terminalId", params: { terminalId } }),
         });
       } catch (err) {
         toast({
-          title: "Failed to open new thread",
+          title: "Failed to open terminal",
           description: String(err),
           duration: 4000,
         });
@@ -341,11 +326,8 @@ export function ProjectHomeView({ projectId }: ProjectHomeViewProps) {
       state.projectWorktrees,
       createProject,
       linkProjectWorktree,
-      defaultProvider,
-      defaultProviderLoaded,
-      send,
-      navigateToSession,
-      notifyNewThread,
+      terminalDispatch,
+      navigate,
     ],
   );
 
@@ -446,8 +428,6 @@ export function ProjectHomeView({ projectId }: ProjectHomeViewProps) {
             currentBranch={currentBranch || "HEAD"}
             parentProjectId={projectId}
             parentProjectPath={gitRoot ?? projectPath}
-            provider={defaultProvider}
-            model={null}
             onCheckedOut={() => {
               void branchQuery.refetch();
               void worktreeQuery.refetch();
@@ -466,19 +446,19 @@ export function ProjectHomeView({ projectId }: ProjectHomeViewProps) {
           <button
             type="button"
             onClick={() => {
-              void startThreadOnProject({
-                projectId,
-                defaultProvider,
-                defaultProviderLoaded,
-                send,
-                navigate: navigateToSession,
-                notify: notifyNewThread,
+              void openDefaultTerminalThread({
+                dispatch: terminalDispatch,
+                projectKey: projectId,
+                cwd: projectPath,
+                title: displayName,
+                navigate: (terminalId) =>
+                  void navigate({ to: "/terminal/$terminalId", params: { terminalId } }),
               });
             }}
             className="inline-flex h-6 shrink-0 items-center gap-1 rounded-[min(var(--radius-md),10px)] border border-border bg-background px-2 text-xs font-medium hover:bg-muted hover:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50"
           >
-            <MessageSquarePlus className="h-3 w-3" />
-            New thread
+            <Terminal className="h-3 w-3" />
+            New terminal
           </button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -534,7 +514,6 @@ export function ProjectHomeView({ projectId }: ProjectHomeViewProps) {
                 <button
                   type="button"
                   onClick={() => setCreateWtOpen(true)}
-                  disabled={!defaultProviderLoaded}
                   // Disabled until the saved default provider has been
                   // read from SQLite — otherwise a fast click could open
                   // the dialog and complete a worktree before the
@@ -680,15 +659,15 @@ export function ProjectHomeView({ projectId }: ProjectHomeViewProps) {
                         type="button"
                         disabled={isOpening || isRemoving}
                         onClick={() => void openDraftOnWorktree(wt)}
-                        title={`Start a new thread in ${label}`}
+                        title={`Open a new terminal in ${label}`}
                         className="inline-flex h-6 shrink-0 items-center gap-1 rounded-[min(var(--radius-md),10px)] border border-border bg-background px-2 text-xs font-medium outline-none hover:bg-muted hover:text-foreground disabled:opacity-50 dark:border-input dark:bg-input/30 dark:hover:bg-input/50"
                       >
                         {isOpening ? (
                           <Loader2 className="h-3 w-3 animate-spin" />
                         ) : (
-                          <MessageSquarePlus className="h-3 w-3" />
+                          <Terminal className="h-3 w-3" />
                         )}
-                        New thread
+                        New terminal
                       </button>
                       <button
                         type="button"

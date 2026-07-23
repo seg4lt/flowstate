@@ -20,7 +20,6 @@ import {
 } from "@/lib/api";
 import { useDockBadge } from "@/hooks/use-dock-badge";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   CheckpointSettings,
@@ -1455,75 +1454,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         });
       } catch (err) {
         console.warn("[app-store] window focus subscription failed:", err);
-      }
-    })();
-    return () => {
-      cancelled = true;
-      if (unlisten) unlisten();
-    };
-  }, []);
-
-  // Subscribe to runtime-provisioning events so the sidebar Settings
-  // icon can paint a red dot and the Settings page can render Retry
-  // banners after the splash dismisses. The splash listens to the
-  // same `provision` event for its own purposes (showing the active
-  // phase / first-line error); duplicating the subscription is fine —
-  // both consumers run in independent React subtrees.
-  //
-  // Two paths into state:
-  //   1. Initial seed — `get_provision_failures` returns whatever the
-  //      Tauri shell collected during `provision_runtimes()` BEFORE
-  //      AppProvider mounted. Covers warm reload + the case where the
-  //      user opens Settings long after boot.
-  //   2. Live updates — `provision` events with `kind: "failed"` /
-  //      `kind: "completed"` keep the slice in sync as the user
-  //      retries phases or successive phases land.
-  React.useEffect(() => {
-    let unlisten: UnlistenFn | null = null;
-    let cancelled = false;
-    (async () => {
-      try {
-        const seed = await invoke<ProvisionFailure[]>("get_provision_failures");
-        if (cancelled) return;
-        if (seed.length > 0) {
-          dispatchRef.current({
-            type: "set_provision_failures",
-            failures: seed,
-          });
-        }
-      } catch (err) {
-        // Non-fatal — older Tauri shells without the command will
-        // fall through to the live-event path. We don't surface
-        // this anywhere; the absence of a red dot is the right UX
-        // when we can't tell whether anything failed.
-        console.warn("[app-store] get_provision_failures failed:", err);
-      }
-      try {
-        const u = await listen<
-          | { kind: "started"; phase: string; message: string }
-          | { kind: "completed"; phase: string; duration_ms: number }
-          | { kind: "all-done"; duration_ms: number }
-          | { kind: "failed"; phase: string; error: string }
-        >("provision", ({ payload }) => {
-          if (payload.kind === "failed") {
-            dispatchRef.current({
-              type: "upsert_provision_failure",
-              failure: { phase: payload.phase, error: payload.error },
-            });
-          } else if (payload.kind === "completed") {
-            dispatchRef.current({
-              type: "clear_provision_failure",
-              phase: payload.phase,
-            });
-          }
-        });
-        if (cancelled) {
-          u();
-        } else {
-          unlisten = u;
-        }
-      } catch (err) {
-        console.warn("[app-store] provision event subscription failed:", err);
       }
     })();
     return () => {

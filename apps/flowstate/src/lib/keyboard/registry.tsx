@@ -357,7 +357,7 @@ export const SHORTCUTS: Shortcut[] = [
   },
   {
     id: "new-thread-current-project",
-    label: "New thread (current project)",
+    label: "New terminal (current project)",
     defaultBinding: "mod+n",
     group: "Navigation",
     fireInTextInputs: true,
@@ -367,7 +367,7 @@ export const SHORTCUTS: Shortcut[] = [
   },
   {
     id: "new-thread-pick-project",
-    label: "New thread (pick project)",
+    label: "New terminal (pick project)",
     defaultBinding: "mod+shift+n",
     group: "Navigation",
     fireInTextInputs: true,

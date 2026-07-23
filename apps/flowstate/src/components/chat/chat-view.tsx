@@ -1929,8 +1929,6 @@ export function ChatView({ sessionId }: { sessionId: string }) {
               currentBranch={gitBranch}
               parentProjectId={parentProjectId}
               parentProjectPath={parentGitRoot}
-              provider={session.provider}
-              model={session.model ?? null}
               onCheckedOut={() => refreshDiffs({ force: true })}
             />
           )}

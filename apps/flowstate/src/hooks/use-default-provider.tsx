@@ -1,14 +1,5 @@
-import * as React from "react";
-
-import { useApp } from "@/stores/app-store";
-import {
-  DEFAULT_PROVIDER,
-  readDefaultProvider,
-  readOpensTerminalByDefault,
-} from "@/lib/defaults-settings";
-import { PROVIDER_KINDS } from "@/lib/providers";
+import { DEFAULT_PROVIDER } from "@/lib/defaults-settings";
 import type { ProviderKind } from "@/lib/types";
-import { useProviderEnabled } from "@/hooks/use-provider-enabled";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -66,57 +57,9 @@ interface DefaultProviderValue {
  * default in Settings → Defaults → Default new thread).
  */
 export function useDefaultProvider(): DefaultProviderValue {
-  const { state } = useApp();
-  const { isProviderEnabled } = useProviderEnabled();
-
-  const [savedProvider, setSavedProvider] = React.useState<ProviderKind | null>(
-    null,
-  );
-  const [opensTerminal, setOpensTerminal] = React.useState(false);
-  const [loaded, setLoaded] = React.useState(false);
-
-  React.useEffect(() => {
-    let cancelled = false;
-    Promise.all([readDefaultProvider(), readOpensTerminalByDefault()]).then(
-      ([provider, terminal]) => {
-        if (cancelled) return;
-        setSavedProvider(provider);
-        setOpensTerminal(terminal);
-        setLoaded(true);
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const defaultProvider = React.useMemo<ProviderKind>(() => {
-    // 1. Saved + enabled wins unconditionally.
-    if (savedProvider && isProviderEnabled(savedProvider)) {
-      return savedProvider;
-    }
-    // 2. First ready enabled provider in canonical PROVIDER_KINDS
-    //    order. NOTE: iterating `state.providers` directly is WRONG
-    //    here — the backend builds that list from a HashMap
-    //    (`RuntimeCore::adapters`), so its order is nondeterministic.
-    //    A user with Claude set as their mental default but nothing
-    //    saved in SQLite (e.g. never touched the Settings dropdown
-    //    because "Claude" is already the visible useState initial
-    //    value) would land on whichever provider the HashMap happens
-    //    to yield first — often GitHub Copilot. Iterating in the
-    //    canonical order pins ties to Claude as documented by
-    //    `DEFAULT_PROVIDER`.
-    const providerMap = new Map(state.providers.map((p) => [p.kind, p]));
-    for (const kind of PROVIDER_KINDS) {
-      const info = providerMap.get(kind);
-      if (info && isProviderEnabled(kind) && info.status === "ready") {
-        return kind;
-      }
-    }
-    // 3. Hardcoded fallback (or saved choice if nothing is ready yet —
-    //    preserves the user's intent over the constant).
-    return savedProvider ?? DEFAULT_PROVIDER;
-  }, [state.providers, isProviderEnabled, savedProvider]);
-
-  return { defaultProvider, opensTerminal, loaded };
+  return {
+    defaultProvider: DEFAULT_PROVIDER,
+    opensTerminal: true,
+    loaded: true,
+  };
 }
