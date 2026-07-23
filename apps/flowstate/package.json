@@ -24,7 +24,6 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@excalidraw/excalidraw": "^0.18.1",
-    "@fontsource-variable/geist": "^5.2.8",
     "@lezer/highlight": "^1.2.1",
     "@pierre/diffs": "^1.1.15",
     "@pierre/theme": "0.0.28",

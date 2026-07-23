@@ -33,8 +33,7 @@ function loadMermaid(): Promise<MermaidLib> {
       startOnLoad: false,
       theme: isDark ? "dark" : "default",
       securityLevel: "strict",
-      fontFamily:
-        "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
+      fontFamily: '"Flowstate Iosevka", monospace',
       // resvg can't render foreignObject content. Native SVG <text>
       // labels are nearly identical visually and round-trip through
       // the Rust rasteriser cleanly.

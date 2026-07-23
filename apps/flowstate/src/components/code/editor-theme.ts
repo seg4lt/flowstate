@@ -50,8 +50,7 @@ export function buildEditorTheme(theme: "light" | "dark"): Extension {
         fontSize: "13px",
       },
       ".cm-scroller": {
-        fontFamily:
-          'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace',
+        fontFamily: '"Flowstate Iosevka", monospace',
         lineHeight: "1.55",
       },
       ".cm-content": { caretColor: cursor },
@@ -72,8 +71,7 @@ export function buildEditorTheme(theme: "light" | "dark"): Extension {
       ".cm-foldGutter .cm-gutterElement:hover": { opacity: "1" },
       ".cm-vim-panel": {
         padding: "4px 10px",
-        fontFamily:
-          'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace',
+        fontFamily: '"Flowstate Iosevka", monospace',
         fontSize: "11px",
         minHeight: "1.8em",
         backgroundColor: panelBg,
@@ -116,8 +114,7 @@ export function buildEditorTheme(theme: "light" | "dark"): Extension {
         alignItems: "center",
         gap: "6px",
         flexWrap: "wrap",
-        fontFamily:
-          'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace',
+        fontFamily: '"Flowstate Iosevka", monospace',
         fontSize: "11px",
         position: "relative",
       },
