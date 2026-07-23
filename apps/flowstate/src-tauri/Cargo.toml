@@ -54,12 +54,8 @@ zenui-daemon-core = { path = "../../../crates/middleman/daemon-core", features =
 
 # Loopback HTTP transport mounted alongside the Tauri transport. Both
 # share the same `Arc<RuntimeCore>` so every route it serves reflects
-# current runtime state. Used by the per-session MCP subprocesses
-# that opencode / Copilot SDK / CLIs spawn — they hit
-# `/api/orchestration/{catalog,dispatch}` on this loopback port.
-# Binds `127.0.0.1:0` (ephemeral port, loopback only); auth is a
-# bearer token written to the handshake file under the app's data
-# dir. Not reachable from other hosts on the LAN.
+# current runtime state. It binds to an ephemeral loopback-only port
+# and is not reachable from other hosts on the LAN.
 zenui-transport-http = { path = "../../../crates/middleman/transport-http" }
 
 # App-owned state (user_config, usage analytics, orchestration adapter
@@ -76,12 +72,6 @@ flowstate-app-layer = { path = "../../../crates/app-layer" }
 # Types used in Tauri commands
 zenui-provider-api = { path = "../../../crates/core/provider-api" }
 zenui-runtime-core = { path = "../../../crates/core/runtime-core" }
-
-# The MCP stdio server is packaged as a library and exposed by the
-# main flowstate binary as a `flowstate mcp-server …` subcommand.
-# Argv dispatch in `src/main.rs` picks this path before Tauri's
-# builder runs, so one binary covers both the UI and the per-session
-# MCP subprocess that opencode / Copilot SDK / the CLIs spawn.
 
 # Async + error handling
 anyhow = "1"
@@ -153,15 +143,3 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 # ship a Windows dev-reload SIGKILL path to worry about.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
-
-# Windows-only deps for `install_cli`: `winreg` to prepend the
-# CLI install dir to HKCU\Environment\Path, and `windows-sys`
-# for the `SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE,
-# …)` call that nudges newly-launched shells to pick up the new
-# PATH without a logout.
-[target.'cfg(windows)'.dependencies]
-winreg = "0.52"
-windows-sys = { version = "0.59", features = [
-    "Win32_Foundation",
-    "Win32_UI_WindowsAndMessaging",
-] }

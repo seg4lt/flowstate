@@ -99,7 +99,6 @@ fn export_ts_bindings() {
     push(&mut out, CommandKind::decl(&cfg));
     push(&mut out, ProviderCommand::decl(&cfg));
     push(&mut out, ProviderAgent::decl(&cfg));
-    push(&mut out, McpServerInfo::decl(&cfg));
     push(&mut out, CommandCatalog::decl(&cfg));
 
     // ---- sessions / projects --------------------------------------

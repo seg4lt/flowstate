@@ -498,9 +498,7 @@ export type ProviderCommand = { id: string, name: string, description: string, u
 
 export type ProviderAgent = { id: string, name: string, description: string, };
 
-export type McpServerInfo = { id: string, name: string, enabled: boolean, };
-
-export type CommandCatalog = { commands: Array<ProviderCommand>, agents: Array<ProviderAgent>, mcpServers: Array<McpServerInfo>, };
+export type CommandCatalog = { commands: Array<ProviderCommand>, agents: Array<ProviderAgent>, };
 
 export type ProjectRecord = { projectId: string, path?: string, createdAt: string, updatedAt: string, };
 

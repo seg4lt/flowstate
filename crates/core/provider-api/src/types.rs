@@ -1088,23 +1088,9 @@ pub struct ProviderAgent {
     pub description: String,
 }
 
-/// An MCP server the provider is aware of. Carried on the wire for
-/// future UI (session header chip, Settings tab). Not rendered in the
-/// slash popup in v1.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-bindings", derive(ts_rs::TS))]
-#[cfg_attr(feature = "ts-bindings", ts(optional_fields))]
-#[serde(rename_all = "camelCase")]
-pub struct McpServerInfo {
-    pub id: String,
-    pub name: String,
-    #[serde(default = "default_true")]
-    pub enabled: bool,
-}
-
 /// Everything a provider can enumerate for a given session at a point
 /// in time: slash commands (builtin + user-authored disk skills),
-/// sub-agents, and MCP servers. Produced by
+/// and sub-agents. Produced by
 /// [`ProviderAdapter::session_command_catalog`] and broadcast to the
 /// frontend as [`RuntimeEvent::SessionCommandCatalogUpdated`].
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1115,8 +1101,6 @@ pub struct CommandCatalog {
     pub commands: Vec<ProviderCommand>,
     #[serde(default)]
     pub agents: Vec<ProviderAgent>,
-    #[serde(default)]
-    pub mcp_servers: Vec<McpServerInfo>,
 }
 
 /// Multimodal user input for a single turn. Adapters that only

@@ -1,8 +1,7 @@
 //! Scheduler for Claude Code's `ScheduleWakeup` tool.
 //!
-//! Unlike a typical flowstate `RuntimeCall`, wakeups are not initiated
-//! from flowstate's MCP surface. Claude Code (the CLI spawned inside
-//! the SDK bridge) ships `ScheduleWakeup` as a built-in harness tool,
+//! Claude Code (the CLI spawned inside the SDK bridge) ships
+//! `ScheduleWakeup` as a built-in harness tool,
 //! and the model calls it directly. Flowstate's job is to OBSERVE
 //! those tool calls in the streaming output and shoulder the fire
 //! path ourselves, because Claude Code's internal timer dies the

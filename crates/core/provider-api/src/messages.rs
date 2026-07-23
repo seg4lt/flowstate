@@ -315,8 +315,8 @@ pub enum RuntimeEvent {
     SessionUnarchived {
         session: SessionSummary,
     },
-    /// Full per-session command catalog — slash commands, sub-agents,
-    /// and MCP servers — produced by
+    /// Full per-session command catalog — slash commands and sub-agents
+    /// — produced by
     /// [`ProviderAdapter::session_command_catalog`]. Fires on session
     /// start, session load, and explicit refresh. Replaces the prior
     /// payload for this `session_id`; clients key their cache by

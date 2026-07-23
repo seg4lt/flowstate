@@ -1,7 +1,7 @@
 //! Read `daemon.handshake` written by the running Flowstate app.
 //!
-//! Used by the `flow` CLI, `mcp-setup`, and `flowstate mcp-server` so
-//! terminal MCP configs do not bake in an ephemeral loopback port.
+//! Used by local clients that need to discover the daemon's ephemeral
+//! loopback port.
 
 use std::path::{Path, PathBuf};
 

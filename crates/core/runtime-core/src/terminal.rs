@@ -724,7 +724,7 @@ fn apply_event(previous: TerminalActivityState, event: TerminalEvent) -> Termina
 /// Minimum normalized size before treating a chunk as a scroll redraw duplicate.
 const MIN_DEDUP_FRAME_CHARS: usize = 200;
 
-/// Append PTY text to the MCP transcript, dropping TUI scroll redraws and
+/// Append PTY text to the orchestration transcript, dropping TUI scroll redraws and
 /// overlapping suffix/prefix repeats (common in Copilot / Claude full-screen UIs).
 fn append_transcript(transcript: &mut String, chunk: &str) {
     if chunk.is_empty() {

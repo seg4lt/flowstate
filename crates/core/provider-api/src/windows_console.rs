@@ -16,7 +16,7 @@
 //! stdio. The flag is inherited by descendants unless they
 //! explicitly request a console (`AllocConsole`), so suppressing it
 //! at the top of our spawn tree (the bridge / CLI we own) silences
-//! every grandchild npm fork, subshell, MCP proxy, etc. that those
+//! every grandchild npm fork, subshell, helper process, etc. that those
 //! processes go on to spawn.
 //!
 //! Two functions because [`std::process::Command`] and

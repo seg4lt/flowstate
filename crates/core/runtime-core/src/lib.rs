@@ -96,7 +96,7 @@ pub trait AppMetadataProvider: Send + Sync {
     async fn session_title(&self, session_id: &str) -> Option<String>;
     async fn project_name(&self, project_id: &str) -> Option<String>;
     /// Persist a session's display title. Used by the spawn
-    /// dispatchers so MCP-spawned threads land in the host's
+    /// dispatchers so spawned threads land in the host's
     /// session-display store with a real title (derived from the
     /// `initial_message`) BEFORE the spawn event fans out — the host
     /// then surfaces the same title in its sidebar with no async
@@ -341,8 +341,8 @@ pub struct RuntimeCore {
     /// `spawn_health_check`, and `handle_send_turn` to gate downstream
     /// behavior.
     provider_enablement: Arc<RwLock<HashMap<ProviderKind, bool>>>,
-    /// Cached per-session command catalogs (slash commands, agents,
-    /// MCP servers). Populated by `spawn_catalog_refresh` after a
+    /// Cached per-session command catalogs (slash commands and agents).
+    /// Populated by `spawn_catalog_refresh` after a
     /// `StartSession` / `LoadSession` and whenever the client asks for
     /// a refresh. The value is also broadcast as
     /// `RuntimeEvent::SessionCommandCatalogUpdated`; the cache lets
@@ -559,34 +559,6 @@ impl RuntimeCore {
 
     fn metadata_provider(&self) -> Option<Arc<dyn AppMetadataProvider>> {
         self.metadata_provider.read().ok()?.clone()
-    }
-
-    /// Ask every registered adapter whether it claims the supplied
-    /// origin session id as its shared-bridge sentinel (see
-    /// [`ProviderAdapter::shared_bridge_origin`]). The first match
-    /// gets asked for a [`SharedBridgeGuard`], which the caller holds
-    /// for the duration of an orchestration-dispatch call from that
-    /// bridge.
-    ///
-    /// Returns `None` if no adapter claims the origin (the common
-    /// case: a real flowstate session id, not a bridge sentinel) or
-    /// if the claiming adapter declined to mint a lease (its bridge
-    /// couldn't be brought up). In either case the caller should
-    /// proceed with the dispatch lease-less.
-    ///
-    /// Used by the HTTP transport's `orchestration_dispatch_handler`
-    /// to keep providers like opencode from idle-killing their
-    /// shared server mid-MCP-call.
-    pub async fn acquire_shared_bridge_lease(
-        &self,
-        origin_session_id: &str,
-    ) -> Option<zenui_provider_api::SharedBridgeGuard> {
-        for adapter in self.adapters.values() {
-            if adapter.shared_bridge_origin() == Some(origin_session_id) {
-                return adapter.acquire_shared_bridge_lease().await;
-            }
-        }
-        None
     }
 
     fn worktree_provisioner(&self) -> Option<Arc<dyn WorktreeProvisioner>> {
@@ -1741,7 +1713,7 @@ impl RuntimeCore {
                 Ok(catalog) => {
                     // INFO (not debug) so we can tell at a glance whether the
                     // adapter actually returned built-ins / agents. When this
-                    // logs `commands=2 agents=0 mcp_servers=0` we know the
+                    // logs `commands=2 agents=0` we know the
                     // disk-only fallback fired silently or the SDK init
                     // handshake came back empty — both have shipped as
                     // user-visible regressions where the slash popup shows
@@ -1752,7 +1724,6 @@ impl RuntimeCore {
                         provider = ?session.summary.provider,
                         commands = catalog.commands.len(),
                         agents = catalog.agents.len(),
-                        mcp_servers = catalog.mcp_servers.len(),
                         "catalog refresh complete"
                     );
                     if let Ok(mut map) = catalogs.write() {
@@ -4201,24 +4172,6 @@ impl RuntimeCore {
     // Cross-session orchestration dispatcher
     // ============================================================
 
-    /// External entry point for the standalone `flowstate-mcp-server`
-    /// binary (and any other out-of-process orchestrator). Same budget +
-    /// cycle-guard contract as the in-process path — the caller
-    /// synthesizes an origin (the MCP server uses the session id of the
-    /// agent that invoked the tool plus a per-call synthetic turn id
-    /// that's cleaned up on return).
-    ///
-    /// Wraps [`Self::dispatch_runtime_call`] so provider adapters can
-    /// stay the sole in-process caller while external transports have a
-    /// public surface without visibility to internal plumbing.
-    pub async fn dispatch_runtime_call_external(
-        self: Arc<Self>,
-        origin: RuntimeCallOrigin,
-        call: RuntimeCall,
-    ) -> Result<RuntimeCallResult, RuntimeCallError> {
-        self.dispatch_runtime_call(origin, call).await
-    }
-
     pub fn open_user_terminal(
         &self,
         cwd: Option<String>,
@@ -5127,8 +5080,8 @@ impl RuntimeCore {
         let mut providers: Vec<ProviderCatalogEntry> = Vec::new();
         for &kind in self.adapters.keys() {
             // Skip providers the user has disabled in settings so
-            // external agents calling `list_providers` (via the MCP
-            // server) don't see them at all. The `enabled` flag
+            // disabled providers are omitted from orchestration
+            // results. The `enabled` flag
             // stays on the response struct for wire-compat with
             // older clients that read it, but it will always be
             // `true` after this filter.
@@ -5798,7 +5751,7 @@ mod tests {
         let runtime = terminal_test_runtime();
         let opened = runtime
             .clone()
-            .dispatch_runtime_call_external(
+            .dispatch_runtime_call(
                 terminal_test_origin(),
                 RuntimeCall::TerminalOpen {
                     cwd: None,
@@ -5823,7 +5776,7 @@ mod tests {
 
         let loading = runtime
             .clone()
-            .dispatch_runtime_call_external(
+            .dispatch_runtime_call(
                 terminal_test_origin(),
                 RuntimeCall::TerminalAwait {
                     terminal_id: terminal_id.clone(),
@@ -5840,7 +5793,7 @@ mod tests {
 
         let wrote = runtime
             .clone()
-            .dispatch_runtime_call_external(
+            .dispatch_runtime_call(
                 terminal_test_origin(),
                 RuntimeCall::TerminalWrite {
                     terminal_id: terminal_id.clone(),
@@ -5863,7 +5816,7 @@ mod tests {
         while done.activity_state != TerminalActivityState::Completed {
             let result = runtime
                 .clone()
-                .dispatch_runtime_call_external(
+                .dispatch_runtime_call(
                     terminal_test_origin(),
                     RuntimeCall::TerminalAwait {
                         terminal_id: terminal_id.clone(),
@@ -5893,7 +5846,7 @@ mod tests {
 
         let snapshot = runtime
             .clone()
-            .dispatch_runtime_call_external(
+            .dispatch_runtime_call(
                 terminal_test_origin(),
                 RuntimeCall::TerminalSnapshot {
                     terminal_id: terminal_id.clone(),
@@ -5913,7 +5866,7 @@ mod tests {
 
         let listed = runtime
             .clone()
-            .dispatch_runtime_call_external(terminal_test_origin(), RuntimeCall::TerminalList)
+            .dispatch_runtime_call(terminal_test_origin(), RuntimeCall::TerminalList)
             .await
             .unwrap();
         let RuntimeCallResult::Terminals { terminals } = listed else {
@@ -8001,7 +7954,7 @@ mod tests {
         };
         let result = runtime
             .clone()
-            .dispatch_runtime_call_external(
+            .dispatch_runtime_call(
                 peer_origin,
                 RuntimeCall::Send {
                     session_id: target_session_id.clone(),
@@ -8157,7 +8110,7 @@ mod tests {
         };
         runtime
             .clone()
-            .dispatch_runtime_call_external(
+            .dispatch_runtime_call(
                 peer_origin,
                 RuntimeCall::Send {
                     session_id: target_session_id.clone(),

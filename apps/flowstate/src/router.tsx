@@ -4,7 +4,6 @@ import {
   createRoute,
   createRouter,
   Outlet,
-  useNavigate,
   useParams,
 } from "@tanstack/react-router";
 import { AppSidebar } from "@/components/app-sidebar";
@@ -41,11 +40,6 @@ import { isTerminalFocused } from "@/lib/terminal-focus";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
 import { ShortcutsDialog } from "@/lib/keyboard-shortcuts";
 import { ProjectPicker } from "@/components/project/project-picker";
-import {
-  OPEN_PROJECT_TERMINAL_EVENT,
-  openDefaultTerminalThread,
-  type OpenProjectTerminalDetail,
-} from "@/lib/open-terminal-thread";
 
 const SIDEBAR_WIDTH_KEY = "flowstate:sidebar-width";
 const SIDEBAR_MIN_WIDTH = 200;
@@ -495,7 +489,6 @@ function AppLayout() {
           <ProviderEnabledProvider>
             <AppProvider>
               <TerminalProvider>
-                <OpenProjectTerminalBridge />
                 {popout ? <PopoutShell /> : <AppShell />}
               </TerminalProvider>
             </AppProvider>
@@ -504,35 +497,6 @@ function AppLayout() {
       </ContextDisplaySettingProvider>
     </ThemeProvider>
   );
-}
-
-function OpenProjectTerminalBridge() {
-  const { dispatch } = useTerminal();
-  const navigate = useNavigate();
-
-  React.useEffect(() => {
-    const handleOpenProject = (event: Event) => {
-      const { projectKey, cwd, title } = (
-        event as CustomEvent<OpenProjectTerminalDetail>
-      ).detail;
-      void openDefaultTerminalThread({
-        dispatch,
-        navigate: (terminalId) =>
-          navigate({
-            to: "/terminal/$terminalId",
-            params: { terminalId },
-          }),
-        projectKey,
-        cwd,
-        title,
-      });
-    };
-    window.addEventListener(OPEN_PROJECT_TERMINAL_EVENT, handleOpenProject);
-    return () =>
-      window.removeEventListener(OPEN_PROJECT_TERMINAL_EVENT, handleOpenProject);
-  }, [dispatch, navigate]);
-
-  return null;
 }
 
 const rootRoute = createRootRoute({

@@ -6,7 +6,7 @@
 //! Tokio's `Command::kill_on_drop(true)` and explicit `start_kill()`
 //! only terminate the *direct* child. If that child (a Node bridge,
 //! a CLI binary, `opencode serve`) has forked its own children —
-//! MCP stdio proxies, per-session workers, subshells for tool
+//! per-session workers, subshells for tool
 //! invocations — those grandchildren do NOT receive the signal.
 //! On Unix they reparent to PID 1 and survive flowstate; on
 //! `tauri dev` hot-reload cycles they accumulate as orphans
@@ -128,7 +128,7 @@ impl ProcessGroup {
     /// [`crate::hide_console_window_tokio`], so every provider-
     /// adapter spawn (the only callers of `ProcessGroup`) doesn't
     /// flash a cmd window on launch. Inherited by descendants the
-    /// child itself spawns (npm forks, MCP proxies, etc.), which
+    /// child itself spawns (npm forks, helper processes, etc.), which
     /// silences the whole subtree without per-grandchild fixes.
     pub fn before_spawn(cmd: &mut Command) -> Self {
         // Apply on every platform so the call site has uniform

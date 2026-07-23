@@ -4,9 +4,9 @@
   "version": "0.2.58",
   "identifier": "com.seg4lt.flowstate",
   "build": {
-    "beforeDevCommand": "node scripts/stage-flow-cli.mjs && pnpm dev",
+    "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "node scripts/stage-flow-cli.mjs --release && pnpm build",
+    "beforeBuildCommand": "pnpm build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -36,7 +36,6 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "externalBin": ["binaries/flow"],
     "createUpdaterArtifacts": true,
     "icon": [
       "icons/32x32.png",

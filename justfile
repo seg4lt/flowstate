@@ -18,15 +18,12 @@ dev:
 # works without TAURI_SIGNING_PRIVATE_KEY — handy for one-off local
 # `.app` / `.exe` runs that won't ever be auto-updated.
 local-build:
-    cd {{tauri_dir}} && node scripts/stage-flow-cli.mjs --release
     cd {{tauri_dir}} && pnpm tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
 # Cross-compile the full Rust workspace + frontend for Windows from
 # macOS/Linux. Produces a single-file `flowstate.exe` that doesn't
 # depend on any sibling DLL (WebView2Loader + the C runtime are both
-# statically linked) and a sibling `flow.exe` (the CLI sidecar that
-# Tauri's externalBin system places next to the main exe at install
-# time).
+# statically linked).
 #
 # Drives `pnpm tauri build` exactly the way CI does — same flags,
 # same env, same code paths through the Tauri CLI — so any divergence
@@ -46,9 +43,8 @@ local-build:
 # is a no-op when its outputs already exist. Re-running after a code
 # edit only rebuilds what changed.
 #
-# Final artifacts (single-file, no DLL alongside required):
+# Final artifact (single-file, no DLL alongside required):
 #   target/x86_64-pc-windows-msvc/release/flowstate.exe
-#   target/x86_64-pc-windows-msvc/release/flow.exe
 build-windows:
     # 1. Toolchain — all idempotent; cargo install / rustup / mise
     # short-circuit when the requested version is already present.
@@ -65,14 +61,7 @@ build-windows:
     # tauri.conf.json), so we don't need a separate `pnpm build`
     # step here — but pnpm install IS a prerequisite.
     cd {{tauri_dir}} && pnpm install --frozen-lockfile
-    # 4. flow CLI for Windows-MSVC. Built first so step 5's
-    # externalBin check finds the staged sidecar at the path Tauri
-    # expects.
-    cargo xwin build --release --target x86_64-pc-windows-msvc -p flow
-    mkdir -p apps/flowstate/src-tauri/binaries
-    cp target/x86_64-pc-windows-msvc/release/flow.exe \
-       apps/flowstate/src-tauri/binaries/flow-x86_64-pc-windows-msvc.exe
-    # 5. Tauri's native build pipeline.
+    # 4. Tauri's native build pipeline.
     #
     # `--runner cargo-xwin`: instead of invoking plain `cargo build`,
     # Tauri runs `cargo-xwin build` — picks up the MSVC SDK paths
@@ -101,4 +90,3 @@ build-windows:
     @echo ""
     @echo "  ✓ Windows build ready — single-file exe, no sibling DLLs needed"
     @echo "    target/x86_64-pc-windows-msvc/release/flowstate.exe"
-    @echo "    target/x86_64-pc-windows-msvc/release/flow.exe (CLI sidecar)"

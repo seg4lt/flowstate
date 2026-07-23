@@ -25,7 +25,7 @@
 //! By design, this crate never mentions `ProviderAdapter`, `ProviderKind`,
 //! or any provider-specific types. Captures operate on the filesystem at
 //! `root` regardless of how files got there. This is the whole point —
-//! bash edits, MCP edits, Claude's Write tool, Codex's apply_patch, future
+//! bash edits, provider edits, patch tools, and future
 //! providers we haven't built yet: all snapshottable, all restorable.
 
 use std::path::Path;

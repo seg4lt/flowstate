@@ -22,7 +22,7 @@ import { CopyBranchButton } from "./thread-item";
 interface TerminalItemProps {
   title: string;
   notification: TerminalNotification;
-  /** Agent-owned terminal (opened via MCP `terminal_open`). */
+  /** Terminal opened by an orchestration command. */
   agentSessionId?: string;
   /** True when this tab is both active in its project AND the dock is open. */
   isActive: boolean;

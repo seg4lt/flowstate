@@ -243,7 +243,6 @@ pub fn session_id_of(event: &RuntimeEvent) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use zenui_provider_api::SessionSummary;
 
     fn stub_delta(session_id: &str, text: &str) -> RuntimeEvent {
         // Any session-scoped variant will do; `ContentDelta` is the

@@ -19,7 +19,7 @@ import {
 } from "@/lib/api";
 import { useDockBadge } from "@/hooks/use-dock-badge";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { UnlistenFn } from "@tauri-apps/api/event";
 import type {
   CheckpointSettings,
   ClientMessage,
@@ -40,10 +40,6 @@ import {
   ALL_PROVIDER_KINDS,
   readAllProviderEnabled,
 } from "@/lib/defaults-settings";
-import {
-  OPEN_PROJECT_TERMINAL_EVENT,
-  type OpenProjectTerminalDetail,
-} from "@/lib/open-terminal-thread";
 import { deriveAutoTitle } from "@/lib/auto-title";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -134,8 +130,8 @@ interface AppState {
    *  "no goal set" — which is the same UI state as "provider doesn't
    *  support goals" (gated upstream by `ProviderFeatures.goalTracking`). */
   threadGoalBySession: Map<string, ThreadGoal>;
-  /** Per-session command catalog (slash commands + sub-agents + MCP
-   *  servers). Populated by `session_command_catalog_updated` events,
+  /** Per-session command catalog (slash commands + sub-agents).
+   *  Populated by `session_command_catalog_updated` events,
    *  which fire on session start, session load, and explicit refresh.
    *  The reducer short-circuits updates whose `commands[].id` array
    *  matches the cached one, so the slash-popup memo stays stable
@@ -1181,10 +1177,8 @@ function handleRuntimeEvent(state: AppState, event: RuntimeEvent): AppState {
         prev &&
         prev.commands.length === next.commands.length &&
         prev.agents.length === next.agents.length &&
-        prev.mcpServers.length === next.mcpServers.length &&
         prev.commands.every((c, i) => c.id === next.commands[i]?.id) &&
-        prev.agents.every((a, i) => a.id === next.agents[i]?.id) &&
-        prev.mcpServers.every((m, i) => m.id === next.mcpServers[i]?.id)
+        prev.agents.every((a, i) => a.id === next.agents[i]?.id)
       ) {
         return state;
       }
@@ -1478,8 +1472,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       // `provider_enablement` table matches what the user toggled in
       // settings. This drives `is_provider_enabled` in runtime-core,
       // which `dispatch_list_providers` and the spawn dispatchers
-      // consult — without this sync, MCP clients calling
-      // `list_providers` would see providers the user disabled.
+      // consult so disabled providers stay out of orchestration
+      // results.
       if (message.type === "welcome") {
         readAllProviderEnabled()
           .then((enabledByKind) => {
@@ -1534,7 +1528,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           // composer (sub-frame, no daemon round-trip), so this
           // branch is a no-op for those — the `!display?.title`
           // guard short-circuits. Where this branch actually pulls
-          // its weight is MCP-spawned threads: `spawn_peer_turn` in
+          // its weight is spawned threads: `spawn_peer_turn` in
           // runtime-core calls `send_turn` directly without ever
           // touching the composer, so without this hook the new
           // thread's sidebar row would render empty until manually
@@ -1577,7 +1571,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           message.event.type === "session_linked" &&
           message.event.reason === "spawn"
         ) {
-          // MCP-spawn determinism. Runtime-core writes the new
+          // Spawn determinism. Runtime-core writes the new
           // session's auto-title to disk BEFORE publishing this
           // event (see `persist_spawn_title` in runtime-core/src/lib.rs).
           // The disk write is the source of truth — boot-time
@@ -2008,114 +2002,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
-  // CLI bridge — handle `open-project` events the Tauri shell emits
-  // when the `flow` binary POSTs `/api/open-project`. Each event
-  // carries the canonicalized project path. We:
-  //
-  //   1. Wait for bootstrap (`state.ready`) — a CLI invocation that
-  //      lands during cold start gets queued and drained once the
-  //      welcome event + display hydration finish, so the project
-  //      list is populated before we look it up.
-  //   2. Find the project by path (canonical comparison via
-  //      `pendingKey`); create it via the existing `createProject`
-  //      flow if missing.
-  //   3. Ask the terminal layer to open the project's configured
-  //      default quick command (or a plain shell when none is set).
-  //
-  // Errors at any step log to the console and abort that one path —
-  // a failure on path A doesn't block path B if the user fired two
-  // `flow` invocations in quick succession.
-  React.useEffect(() => {
-    let unlisten: UnlistenFn | null = null;
-    let cancelled = false;
-    const queue: string[] = [];
-    let draining = false;
-
-    async function waitForReady() {
-      // Poll on stateRef rather than a state-deps useEffect because
-      // the listener is set up once and must work across the
-      // ready=false → ready=true transition without resubscribing.
-      // 100 ms cadence keeps cold-start latency invisible without
-      // pegging a worker.
-      while (!cancelled && !stateRef.current.ready) {
-        await new Promise((r) => setTimeout(r, 100));
-      }
-    }
-
-    async function processPath(path: string) {
-      await waitForReady();
-      if (cancelled) return;
-
-      // Look up by canonical path key (same `pendingKey` the
-      // createProject flow uses for dedupe).
-      const key = pendingKey(path);
-      let projectId =
-        stateRef.current.projects.find(
-          (p) => pendingKey(p.path ?? "") === key,
-        )?.projectId ?? null;
-
-      if (!projectId) {
-        // Derive a friendly default name from the basename of the
-        // path. The user can rename later from the sidebar; this
-        // matches what the existing "New project" sidebar flow does.
-        const basename =
-          path.split(/[\\/]/).filter((s) => s.length > 0).pop() ?? path;
-        try {
-          projectId = await createProject(path, basename);
-        } catch (err) {
-          console.error("[app-store] open-project: createProject failed", err);
-          return;
-        }
-      }
-
-      const basename =
-        path.split(/[\\/]/).filter((s) => s.length > 0).pop() ?? path;
-      const detail: OpenProjectTerminalDetail = {
-        projectKey: projectId,
-        cwd: path,
-        title: stateRef.current.projectDisplay.get(projectId)?.name ?? basename,
-      };
-      window.dispatchEvent(
-        new CustomEvent(OPEN_PROJECT_TERMINAL_EVENT, { detail }),
-      );
-    }
-
-    async function drain() {
-      if (draining) return;
-      draining = true;
-      try {
-        while (!cancelled && queue.length > 0) {
-          const next = queue.shift()!;
-          await processPath(next);
-        }
-      } finally {
-        draining = false;
-      }
-    }
-
-    (async () => {
-      try {
-        const u = await listen<string>("open-project", ({ payload }) => {
-          if (typeof payload !== "string" || payload.length === 0) return;
-          queue.push(payload);
-          void drain();
-        });
-        if (cancelled) {
-          u();
-        } else {
-          unlisten = u;
-        }
-      } catch (err) {
-        console.warn("[app-store] open-project subscription failed:", err);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      if (unlisten) unlisten();
-    };
-  }, [createProject]);
-
   const updateSessionPreview = React.useCallback(
     async (sessionId: string, preview: string) => {
       const existing = stateRef.current.sessionDisplay.get(sessionId);
@@ -2272,8 +2158,8 @@ export function useDaemonConnectStatus(): "connecting" | "connected" | "failed" 
   return state.daemonConnectStatus;
 }
 
-/** Subscribe to the per-session command catalog (slash commands,
- *  sub-agents, MCP servers). Returns `undefined` until the first
+/** Subscribe to the per-session command catalog (slash commands and
+ *  sub-agents). Returns `undefined` until the first
  *  `session_command_catalog_updated` event lands for this session;
  *  consumers should treat that as "show core commands only". */
 export function useSessionCommandCatalog(

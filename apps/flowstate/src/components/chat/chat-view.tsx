@@ -1592,7 +1592,7 @@ export function ChatView({ sessionId }: { sessionId: string }) {
     // First-turn auto-title. Mirrors what the SDK's orchestration layer
     // used to do before display metadata moved app-side; see the zenui
     // reference in rs-agent-sdk/apps/zenui/frontend/src/state/appStore.ts.
-    // Truncation rule lives in `@/lib/auto-title` so MCP-spawned
+    // Truncation rule lives in `@/lib/auto-title` so spawned
     // threads (which never reach this handler) can use the same rule
     // from the app-store's `turn_started` side-effect handler.
     const existingDisplay = state.sessionDisplay.get(sessionId);

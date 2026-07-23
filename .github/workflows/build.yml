@@ -103,47 +103,6 @@ jobs:
         working-directory: apps/flowstate
         run: pnpm install --frozen-lockfile
 
-      # `flow` CLI — small Rust binary the desktop app's Settings
-      # page installs onto the user's PATH. We compile it for the
-      # same target triple as the app so Settings → Command line →
-      # Install can resolve a sibling binary via
-      # current_exe().parent().join("flow").
-      #
-      # Built BEFORE `pnpm tauri build` because on Windows we stage
-      # it as a Tauri externalBin sidecar (see the next step +
-      # tauri.windows.conf.json) which the bundler reads during its
-      # own build. macOS uses a post-build copy (Bundle flow CLI
-      # into app step further down) so the ordering doesn't matter
-      # there — building first is just simpler than splitting the
-      # step by OS.
-      - name: Build flow CLI
-        shell: bash
-        env:
-          # Same static-CRT treatment as the main app build below —
-          # otherwise on Windows `flow.exe` would dynamically link
-          # `vcruntime140.dll` / `msvcp140.dll` while `flowstate.exe`
-          # statically links them, producing an inconsistent bundle
-          # where the sidecar fails to launch on a fresh Windows
-          # install. Empty / unset on non-Windows.
-          RUSTFLAGS: ${{ matrix.rustflags }}
-        run: cargo build --release --target ${{ matrix.target }} -p flow
-
-      # Stage flow.exe as a Tauri externalBin sidecar so the NSIS /
-      # MSI bundlers place it next to flowstate.exe in the install
-      # dir. Tauri expects the source file to be named with the
-      # target triple appended (and `.exe` on Windows); after
-      # bundling the suffix is stripped, leaving plain `flow.exe`
-      # which install_cli.rs's current_exe()-based lookup picks up.
-      # tauri.windows.conf.json declares the sidecar entry.
-      - name: Stage flow CLI as Tauri sidecar (Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p apps/flowstate/src-tauri/binaries
-          cp "target/${{ matrix.target }}/release/flow.exe" \
-             "apps/flowstate/src-tauri/binaries/flow-${{ matrix.target }}.exe"
-
       - name: Build
         working-directory: apps/flowstate
         env:
@@ -208,62 +167,6 @@ jobs:
         # Linux matrix rows are reinstated.
         shell: bash
         run: env -u CI pnpm tauri build ${{ matrix.tauri-args }}
-
-      - name: Bundle flow CLI into app (macOS)
-        if: runner.os == 'macOS'
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
-        shell: bash
-        run: |
-          set -euo pipefail
-          APP_PATH=$(find . -name "flowstate.app" -path "*/release/bundle/macos/*" | head -1)
-          FLOW_BIN="target/${{ matrix.target }}/release/flow"
-          if [ ! -x "$FLOW_BIN" ]; then
-            echo "flow binary missing at $FLOW_BIN — Build flow CLI step failed?" >&2
-            exit 1
-          fi
-          cp "$FLOW_BIN" "$APP_PATH/Contents/MacOS/flow"
-          chmod +x "$APP_PATH/Contents/MacOS/flow"
-          # Codesign so Gatekeeper doesn't kill the binary on launch
-          # — ad-hoc is fine since it's invoked only by the user's
-          # own shell, not over the network. The app itself is
-          # signed by the Tauri bundler upstream of this step.
-          codesign --force --sign - "$APP_PATH/Contents/MacOS/flow"
-
-          # Regenerate the updater artifacts so future auto-updates
-          # preserve the bundled flow binary. The Tauri bundler
-          # produced `<name>.app.tar.gz` + matching `.sig` BEFORE we
-          # added flow to the .app, so without this step every
-          # update would silently strip the CLI. We re-tar the
-          # modified .app and re-sign with the same minisign key.
-          #
-          # Path note: `pnpm --dir apps/flowstate exec` changes the
-          # signer's cwd to apps/flowstate, but `target/` lives at
-          # the repo root. Pass the tarball as an absolute path so
-          # the signer can find it regardless of cwd.
-          MACOS_DIR_ABS="$(cd "$(dirname "$APP_PATH")" && pwd)"
-          APP_NAME=$(basename "$APP_PATH")
-          TAR_PATH="${MACOS_DIR_ABS}/${APP_NAME}.tar.gz"
-          (
-            cd "$MACOS_DIR_ABS"
-            tar -czf "${APP_NAME}.tar.gz" "$APP_NAME"
-            # Older `.sig` is now stale — overwrite via the Tauri
-            # signer. `--password ""` is required by the CLI even
-            # when the key has no password.
-            rm -f "${APP_NAME}.tar.gz.sig"
-          )
-          pnpm --dir apps/flowstate exec tauri signer sign \
-            --private-key "${TAURI_SIGNING_PRIVATE_KEY}" \
-            --password "" \
-            "$TAR_PATH"
-
-      # No Windows post-build flow step — the externalBin sidecar
-      # declared in tauri.windows.conf.json (staged by "Stage flow
-      # CLI as Tauri sidecar (Windows)" before the Tauri build)
-      # makes the NSIS / MSI bundlers place flow.exe next to
-      # flowstate.exe natively, so install_cli.rs finds it via
-      # current_exe().parent() with no extra work here.
 
       - name: Repackage DMG with install script (macOS)
         if: runner.os == 'macOS'

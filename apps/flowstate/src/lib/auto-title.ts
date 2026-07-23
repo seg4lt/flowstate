@@ -2,7 +2,7 @@
 // message" auto-title rule. Used by:
 //   - `chat-view.tsx::handleSend` for human-driven sends, where the
 //     title appears the instant Send is clicked (no daemon round-trip).
-//   - `app-store.tsx`'s `turn_started` side-effect handler for MCP-
+//   - `app-store.tsx`'s `turn_started` side-effect handler for
 //     spawned threads, which never pass through the composer flow.
 //
 // Both call sites share the same `!existingDisplay?.title` +

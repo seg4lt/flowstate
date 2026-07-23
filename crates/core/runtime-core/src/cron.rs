@@ -618,7 +618,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn tagged_cron_prompt_pins_format() {
         // Format is load-bearing for the model's self-cancel: the
         // first line must include the literal `cron <id>` so plain-

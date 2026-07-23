@@ -29,26 +29,6 @@ can call to start or talk to another agent.
 All four run through the same `ProviderAdapter` trait, so sessions,
 history, and permissions behave the same regardless of provider.
 
-## Agent orchestration
-
-Every session is exposed to the runtime through a small MCP tool
-surface (`mcp__flowstate__*`). An agent mid-turn can:
-
-- `spawn` a new session (fire-and-forget) or `spawn_and_await` (block
-  for a reply)
-- `send` / `send_and_await` a message to an existing session
-- `poll` or `read_session` to check on a peer without blocking
-- `create_worktree` and `spawn_in_worktree` to provision an isolated
-  git worktree and start a sub-agent inside it
-
-The runtime enforces cycle detection on the await graph, a maximum
-await depth, and a per-turn budget on orchestration calls — so
-agents can delegate freely without deadlocking or fork-bombing.
-
-A typical use: a Claude session spawns a Codex sub-session in a fresh
-worktree to try a risky refactor, polls it for progress, and pulls
-the result back into the main conversation when it's done.
-
 ## Install
 
 Latest builds: [Releases](https://github.com/seg4lt/flowstate/releases/latest).

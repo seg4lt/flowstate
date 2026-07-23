@@ -3,15 +3,6 @@ import {
   readTerminalStartupCommands,
 } from "@/lib/defaults-settings";
 
-export const OPEN_PROJECT_TERMINAL_EVENT =
-  "flowstate:open-project-terminal";
-
-export interface OpenProjectTerminalDetail {
-  projectKey: string;
-  cwd: string;
-  title: string;
-}
-
 type Dispatch = (action: {
   type: "open_terminal_thread";
   id: string;

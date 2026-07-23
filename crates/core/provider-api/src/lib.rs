@@ -17,7 +17,6 @@
 
 mod adapter;
 mod binary_resolver;
-pub mod capabilities;
 pub mod process_group;
 pub mod windows_console;
 
@@ -30,9 +29,8 @@ pub mod windows_console;
 /// `SCHEMA_VERSION` against what the running daemon reports and
 /// refuses to proceed on mismatch with a "Restart flowstate to
 /// finish updating" dialog. Keeping the constant here keeps a single
-/// source of truth; transports (`transport-http`, future
-/// `transport-tauri` replacements) and consumers (Tauri shell,
-/// mcp-server) import this rather than hardcode the integer.
+/// source of truth; transports and consumers import this rather than
+/// hardcode the integer.
 pub const SCHEMA_VERSION: u32 = 1;
 mod events;
 pub mod handshake;
@@ -48,10 +46,6 @@ pub use adapter::*;
 pub use binary_resolver::{
     extra_search_paths, find_cli_binary, path_with_extras, resolve_cli_command,
     set_extra_search_paths,
-};
-pub use capabilities::{
-    AgentCapabilityTool, ToolCatalogEntry, capability_tools, capability_tools_wire,
-    encode_runtime_error, encode_runtime_result, parse_runtime_call,
 };
 pub use events::*;
 pub use handshake::{DaemonHandshake, discover_running_daemon, handshake_file_path, pid_alive};

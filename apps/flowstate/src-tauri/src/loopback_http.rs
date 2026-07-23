@@ -1,7 +1,7 @@
 //! Loopback HTTP transport mounted alongside the Tauri transport.
 //!
-//! Loopback HTTP transport used by the `flow` CLI and app-owned
-//! project/config endpoints. It shares the same runtime as Tauri.
+//! Loopback HTTP transport used by app-owned project/config endpoints.
+//! It shares the same runtime as Tauri.
 //!
 //! # Why not reuse daemon-core's `run_blocking`?
 //!
@@ -33,7 +33,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use flowstate_app_layer::http::{router as app_layer_router, AppLayerApiState, OpenProjectSender};
+use flowstate_app_layer::http::{router as app_layer_router, AppLayerApiState};
 use flowstate_app_layer::user_config::UserConfigStore;
 use serde::Serialize;
 use zenui_daemon_core::{Transport, TransportHandle};
@@ -47,8 +47,7 @@ use zenui_transport_http::HttpTransport;
 /// version-skew detection (a supervisor can refuse to proceed on
 /// mismatch). `build_sha` is a debugging aid.
 ///
-/// Keep field names stable — the MCP subprocess (and any future
-/// Tauri-proxy client) parses this JSON.
+/// Keep field names stable because local proxy clients parse this JSON.
 #[derive(Debug, Serialize)]
 pub struct Handshake {
     pub base_url: String,
@@ -114,7 +113,6 @@ pub fn spawn(
     observer: Arc<dyn ConnectionObserver>,
     user_config: UserConfigStore,
     daemon_base_url: crate::daemon_client::DaemonBaseUrl,
-    open_project: OpenProjectSender,
 ) -> Result<LoopbackHttp> {
     let bind_addr: SocketAddr = "127.0.0.1:0"
         .parse()
@@ -123,10 +121,7 @@ pub fn spawn(
     // loopback port the transport-http orchestration routes use.
     // The router is pre-`.with_state()`-stamped, so the HttpTransport
     // just needs to merge the raw `Router<()>` at serve time.
-    let extra_router = app_layer_router(AppLayerApiState {
-        user_config,
-        open_project: Some(open_project),
-    });
+    let extra_router = app_layer_router(AppLayerApiState { user_config });
     let transport: Box<dyn Transport> =
         Box::new(HttpTransport::new(bind_addr).with_extra_router(extra_router));
     let bound = transport.bind().context("bind loopback HTTP listener")?;

@@ -46,7 +46,6 @@ const FLOWSTATE_CLOSE_WINDOW_MENU_ID: &str = "flowstate-close-window";
 
 use serde::Serialize;
 use tauri::ipc::Channel;
-use tauri::Emitter;
 use tauri::Manager;
 use tauri::State;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
@@ -65,7 +64,6 @@ mod shell_env;
 
 mod daemon_client;
 mod file_index;
-mod install_cli;
 mod loopback_http;
 use daemon_client::DaemonBaseUrl;
 use file_index::{ContentSearchOptions, FileIndexRegistry, ProjectFileListing, SearchTasks};
@@ -3168,41 +3166,6 @@ pub fn run() {
             // handlers can obtain a `DaemonClient` per call.
             app.manage(daemon_base_url.clone());
 
-            // CLI bridge channel — the `flow` CLI POSTs project paths
-            // to `/api/open-project` (handled in
-            // `flowstate-app-layer::http`); the handler pushes the
-            // path onto this mpsc, and the bridge task below
-            // forwards each path to the webview as an
-            // `"open-project"` event. Mpsc (not watch) so two rapid
-            // `flow .` invocations queue independently rather than
-            // coalesce. The webview handler reads the user's saved
-            // default provider/model/effort/permission_mode and
-            // calls `create_project` + `start_session` (existing
-            // app-store flow).
-            let (open_project_tx, mut open_project_rx) =
-                tokio::sync::mpsc::unbounded_channel::<String>();
-            let open_project_emit_handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                while let Some(path) = open_project_rx.recv().await {
-                    tracing::info!(path = %path, "CLI open-project request received");
-                    // Bring the main window to front so the user sees
-                    // the new thread immediately. `get_webview_window`
-                    // returns None if the main window was already
-                    // destroyed (shouldn't happen on macOS where close
-                    // hides; on other OSes close exits the process).
-                    if let Some(main) =
-                        open_project_emit_handle.get_webview_window(MAIN_WINDOW_LABEL)
-                    {
-                        let _ = main.show();
-                        let _ = main.unminimize();
-                        let _ = main.set_focus();
-                    }
-                    if let Err(e) = open_project_emit_handle.emit("open-project", &path) {
-                        tracing::warn!(%e, path = %path, "emit open-project event failed");
-                    }
-                }
-            });
-
             // Clone for the daemon task's end-of-scope exit trigger.
             // After `graceful_shutdown` + explicit drops complete, the
             // daemon task sets `SHUTDOWN_COMPLETE` and calls
@@ -3250,8 +3213,8 @@ pub fn run() {
                     .serve(core.runtime_core.clone(), observer.clone())
                     .expect("transport serve failed");
 
-                // Loopback HTTP transport for the `flow` CLI and
-                // app-owned project/config endpoints.
+                // Loopback HTTP transport for app-owned project/config
+                // endpoints.
                 // Bind return value ignored by design — `LoopbackHttp`
                 // owns the server's `TransportHandle`, and the whole
                 // struct lives for the duration of this spawned task
@@ -3264,7 +3227,6 @@ pub fn run() {
                     observer.clone(),
                     user_config_for_orch.clone(),
                     daemon_base_url.clone(),
-                    open_project_tx.clone(),
                 ) {
                     Ok(l) => Some(l),
                     Err(err) => {
@@ -3390,9 +3352,8 @@ pub fn run() {
                         // `tauri dev` hot-reload, `pkill`, systemd
                         // stop, macOS Activity Monitor "Quit")
                         // terminates flowstate without running any
-                        // Drop code — `opencode serve` and its
-                        // grandchildren (including the
-                        // `flowstate mcp-server` proxies) orphan to
+                        // Drop code — provider processes and their
+                        // grandchildren can orphan to
                         // PID 1 and keep running, pointing at the
                         // now-dead loopback port. Users observed ~22
                         // such orphans accumulating during a normal
@@ -3585,8 +3546,6 @@ pub fn run() {
                         delete_project_worktree,
                         get_app_data_dir,
                         get_log_dir,
-                        install_cli::install_cli,
-                        install_cli::install_cli_status,
                         quit_app,
                         get_text_replacements,
                         $($extra,)*
@@ -3730,9 +3689,8 @@ pub fn run() {
             //   3. Daemon task's `wait_for_shutdown()` returns (it was
             //      tipped by step 1). It runs `graceful_shutdown`,
             //      which invokes `adapter.shutdown()` on every
-            //      provider — opencode sends killpg(SIGTERM) to its
-            //      process group (reaping `flowstate mcp-server`
-            //      grandchildren along the way), the per-session CLI
+            //      provider — shared processes receive SIGTERM for
+            //      their process group, while per-session CLI
             //      adapters sweep their cached children with
             //      `start_kill`.
             //   4. Daemon task explicitly drops `handle`, `_loopback`,
