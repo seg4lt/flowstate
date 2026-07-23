@@ -30,11 +30,10 @@ use zenui_provider_api::{
     BashOutputSnapshot, BootstrapPayload, ClientMessage, CommandCatalog, ContentBlock,
     FileChangeRecord, ImageAttachment, PermissionDecision, PermissionMode, PlanRecord, PlanStatus,
     PollOutcome, ProviderAdapter, ProviderKind, ProviderStatus, ProviderTurnEvent, ReasoningEffort,
-    RewindConflictWire, RewindOutcomeWire, RewindUnavailableReason, RuntimeCall, RuntimeCallError,
-    RuntimeCallOrigin, RuntimeCallResult, RuntimeEvent, ServerMessage, SessionDetail,
-    SessionLinkReason, SessionStatus, SubagentRecord, SubagentStatus, ThinkingMode, TokenUsage,
-    ToolCall, ToolCallStatus, TurnEventSink, TurnRecord, TurnSource, TurnStatus, UserInput,
-    UserInputAnswer,
+    RuntimeCall, RuntimeCallError, RuntimeCallOrigin, RuntimeCallResult, RuntimeEvent,
+    ServerMessage, SessionDetail, SessionLinkReason, SessionStatus, SubagentRecord, SubagentStatus,
+    ThinkingMode, TokenUsage, ToolCall, ToolCallStatus, TurnEventSink, TurnRecord, TurnSource,
+    TurnStatus, UserInput, UserInputAnswer,
 };
 
 use crate::orchestration::{
@@ -415,18 +414,6 @@ pub struct RuntimeCore {
     /// `install_worktree_provisioner`. `None` means worktree
     /// orchestration tools return a structured "not available" error.
     worktree_provisioner: std::sync::RwLock<Option<Arc<dyn WorktreeProvisioner>>>,
-    /// Checkpoint store used at turn end to capture a snapshot of the
-    /// session's workspace, and on `RewindFiles` / `DeleteSession` to
-    /// restore or reclaim. Always set; the daemon bootstrap passes in a
-    /// real `FsCheckpointStore`, while unit tests pass `NoopCheckpointStore`.
-    /// See the `zenui-checkpoints` crate for details.
-    checkpoints: Arc<dyn zenui_checkpoints::CheckpointStore>,
-    /// Global "capture checkpoints" flag. `true` means capture on
-    /// every turn for every session with a `cwd`. Seeded from
-    /// `runtime_settings["checkpoints.global_enabled"]` on boot via
-    /// `seed_checkpoint_enablement`, mutated by `SetCheckpointsEnabled`.
-    /// Read on every turn-end by `checkpoints_enabled_for_session`.
-    global_checkpoints_enabled: Arc<std::sync::atomic::AtomicBool>,
     /// Scheduler for Claude Code's `ScheduleWakeup` tool. The runtime
     /// observes tool calls the model emits in its stream, persists
     /// them, and fires via `send_turn` when the timer elapses —
@@ -475,7 +462,6 @@ impl RuntimeCore {
         adapters: Vec<Arc<dyn ProviderAdapter>>,
         orchestration: Arc<OrchestrationService>,
         persistence: Arc<PersistenceService>,
-        checkpoints: Arc<dyn zenui_checkpoints::CheckpointStore>,
         turn_observer: Option<Arc<dyn TurnLifecycleObserver>>,
         default_threads_dir: String,
         app_name: String,
@@ -521,15 +507,6 @@ impl RuntimeCore {
             self_weak: std::sync::RwLock::new(None),
             metadata_provider: std::sync::RwLock::new(None),
             worktree_provisioner: std::sync::RwLock::new(None),
-            checkpoints,
-            // Seeded from persistence by `seed_checkpoint_enablement`
-            // after construction; the boot default matches
-            // `PersistenceService::CHECKPOINTS_GLOBAL_DEFAULT` so the
-            // brief window between `new` and `seed` doesn't silently
-            // skip captures.
-            global_checkpoints_enabled: Arc::new(std::sync::atomic::AtomicBool::new(
-                zenui_persistence::PersistenceService::CHECKPOINTS_GLOBAL_DEFAULT,
-            )),
             wakeup_scheduler: std::sync::RwLock::new(None),
             pending_wakeup_invalidations: Arc::new(Mutex::new(HashSet::new())),
             cron_scheduler: std::sync::RwLock::new(None),
@@ -1155,36 +1132,6 @@ impl RuntimeCore {
         }
     }
 
-    /// Seed the in-memory checkpoint-enablement flag from persistence.
-    /// Mirrors `seed_provider_enablement` — call once at daemon
-    /// bootstrap after `RuntimeCore::new`. Safe to call more than once.
-    pub async fn seed_checkpoint_enablement(&self) {
-        let global = self.persistence.get_checkpoints_global_enabled().await;
-        self.global_checkpoints_enabled
-            .store(global, std::sync::atomic::Ordering::Relaxed);
-    }
-
-    /// Effective "capture checkpoints?" answer for a given session.
-    /// Currently a thin wrapper around the global flag; kept as its
-    /// own method so call sites stay stable if per-session scoping
-    /// ever comes back.
-    fn checkpoints_enabled_for_session(&self, _session: &SessionDetail) -> bool {
-        self.global_checkpoints_enabled
-            .load(std::sync::atomic::Ordering::Relaxed)
-    }
-
-    /// Build the `CheckpointSettings` snapshot shipped on
-    /// `BootstrapPayload` and in `CheckpointSettingsSnapshot`
-    /// responses. Reads the in-memory state rather than the DB so the
-    /// very first call after `seed_checkpoint_enablement` is cheap.
-    pub fn current_checkpoint_settings(&self) -> zenui_provider_api::CheckpointSettings {
-        zenui_provider_api::CheckpointSettings {
-            global_enabled: self
-                .global_checkpoints_enabled
-                .load(std::sync::atomic::Ordering::Relaxed),
-        }
-    }
-
     /// Read-side helper. When the provider has a row in the
     /// `provider_enablement` table, returns that persisted value.
     /// Otherwise falls back to the adapter's `default_enabled()` hook,
@@ -1556,7 +1503,6 @@ impl RuntimeCore {
             ws_url,
             providers: cached_providers,
             snapshot: self.snapshot().await,
-            checkpoint_settings: self.current_checkpoint_settings(),
         }
     }
 
@@ -2074,140 +2020,6 @@ impl RuntimeCore {
                     Ok(message) => Some(ServerMessage::Ack { message }),
                     Err(message) => Some(ServerMessage::Error { message }),
                 }
-            }
-            ClientMessage::RewindFiles {
-                session_id,
-                turn_id,
-                dry_run,
-                confirm_conflicts,
-            } => {
-                // The handler maps `CheckpointStore` outcomes and error
-                // variants onto the wire `RewindOutcomeWire` shape. See
-                // the checkpoints crate for the full semantics
-                // (diff-driven restore, conflict detection, dry-run
-                // preview). Infrastructure errors (IO, sqlite) surface
-                // as `ServerMessage::Error`; everything else — including
-                // "no checkpoint for this turn" and "session has no
-                // cwd" — is a clean outcome on the RewindFilesResult.
-                let mut session = match self.live_session_detail(&session_id).await {
-                    Some(s) => s,
-                    None => {
-                        return Some(ServerMessage::RewindFilesResult {
-                            session_id,
-                            turn_id,
-                            outcome: RewindOutcomeWire::Unavailable {
-                                reason: RewindUnavailableReason::SessionNotFound,
-                            },
-                        });
-                    }
-                };
-                // Resolve the session's cwd from its project_id;
-                // `live_session_detail` returns the raw persisted row
-                // which has `cwd` as None. Without this call the
-                // handler would always short-circuit to
-                // `Unavailable { NoWorkspace }` even when the session
-                // has a valid project.
-                self.resolve_session_cwd(&mut session).await;
-                let Some(cwd) = session.cwd.as_deref() else {
-                    return Some(ServerMessage::RewindFilesResult {
-                        session_id,
-                        turn_id,
-                        outcome: RewindOutcomeWire::Unavailable {
-                            reason: RewindUnavailableReason::NoWorkspace,
-                        },
-                    });
-                };
-
-                // Respect the enablement flag. A disabled session may
-                // still have captured checkpoints from a prior-enabled
-                // period, but we surface "Disabled" so the UI can nudge
-                // the user to the settings toggle rather than confusing
-                // them with a working rewind on a feature that's
-                // ostensibly off.
-                if !self.checkpoints_enabled_for_session(&session) {
-                    return Some(ServerMessage::RewindFilesResult {
-                        session_id,
-                        turn_id,
-                        outcome: RewindOutcomeWire::Unavailable {
-                            reason: RewindUnavailableReason::Disabled,
-                        },
-                    });
-                }
-
-                let opts = zenui_checkpoints::RestoreOptions {
-                    dry_run,
-                    confirm_conflicts,
-                };
-                let outcome = match self
-                    .checkpoints
-                    .restore(&session_id, &turn_id, std::path::Path::new(cwd), opts)
-                    .await
-                {
-                    Ok(zenui_checkpoints::RestoreResult::Applied(o)) => {
-                        RewindOutcomeWire::Applied {
-                            paths_restored: o.paths_restored,
-                            paths_deleted: o.paths_deleted,
-                            paths_skipped: o.paths_skipped,
-                            dry_run: o.dry_run,
-                        }
-                    }
-                    Ok(zenui_checkpoints::RestoreResult::NeedsConfirmation(report)) => {
-                        RewindOutcomeWire::NeedsConfirmation {
-                            conflicts: report
-                                .conflicts
-                                .into_iter()
-                                .map(|c| RewindConflictWire {
-                                    path: c.path,
-                                    session_last_seen_hash: c
-                                        .session_last_seen_hash
-                                        .map(|h| h.as_str().to_string()),
-                                    disk_current_hash: c
-                                        .disk_current_hash
-                                        .map(|h| h.as_str().to_string()),
-                                })
-                                .collect(),
-                        }
-                    }
-                    Err(zenui_checkpoints::CheckpointError::NoCheckpoint { .. }) => {
-                        RewindOutcomeWire::Unavailable {
-                            reason: RewindUnavailableReason::NoCheckpoint,
-                        }
-                    }
-                    Err(e) => {
-                        // Actual failure (IO, sqlite, corrupt manifest).
-                        // Surface as Error so clients can distinguish
-                        // "feature can't run right now" from "rewind is
-                        // semantically unavailable".
-                        return Some(ServerMessage::Error {
-                            message: format!("rewind failed: {e}"),
-                        });
-                    }
-                };
-                Some(ServerMessage::RewindFilesResult {
-                    session_id,
-                    turn_id,
-                    outcome,
-                })
-            }
-            ClientMessage::GetCheckpointSettings => {
-                Some(ServerMessage::CheckpointSettingsSnapshot {
-                    settings: self.current_checkpoint_settings(),
-                })
-            }
-            ClientMessage::SetCheckpointsEnabled { enabled } => {
-                self.persistence
-                    .set_checkpoints_global_enabled(enabled)
-                    .await;
-                self.global_checkpoints_enabled
-                    .store(enabled, std::sync::atomic::Ordering::Relaxed);
-                // Broadcast the new snapshot so every connected client
-                // (and every window of the same app) re-renders its
-                // settings UI in lockstep without an extra RPC.
-                let settings = self.current_checkpoint_settings();
-                self.publish(RuntimeEvent::CheckpointEnablementChanged {
-                    settings: settings.clone(),
-                });
-                Some(ServerMessage::CheckpointSettingsSnapshot { settings })
             }
             ClientMessage::CreateProject { path } => {
                 match self.persistence.create_project(path).await {
@@ -3990,56 +3802,6 @@ impl RuntimeCore {
 
         self.persistence.upsert_session(session.clone()).await;
 
-        // Capture a workspace checkpoint for this turn. Happens after
-        // persistence so the turn is durable regardless of capture
-        // outcome. Fire-and-forget semantics — capture failures never
-        // bubble up to the turn; the user just sees "revert unavailable
-        // for this turn" if they later try to rewind here. Three gates
-        // must all pass: the session has a `cwd` (something to snapshot),
-        // the global checkpoint-enablement flag is on, and any project
-        // override for this session's project also allows it. See
-        // `checkpoints_enabled_for_session` for the precedence rule.
-        //
-        // The separate `CheckpointCaptured` event is what the frontend
-        // uses to light up the per-turn "Revert since here" affordance,
-        // so we publish it only on success — turns where capture failed
-        // get no affordance, which is the correct behavior (pretending
-        // to offer rewind when no checkpoint exists would be worse).
-        if let Some(cwd) = session
-            .cwd
-            .as_deref()
-            .filter(|_| self.checkpoints_enabled_for_session(&session))
-        {
-            match self
-                .checkpoints
-                .capture(
-                    &session.summary.session_id,
-                    &merged_turn.turn_id,
-                    std::path::Path::new(cwd),
-                )
-                .await
-            {
-                Ok(Some(_handle)) => {
-                    self.publish(RuntimeEvent::CheckpointCaptured {
-                        session_id: session.summary.session_id.clone(),
-                        turn_id: merged_turn.turn_id.clone(),
-                    });
-                }
-                Ok(None) => {
-                    // Store deliberately skipped — e.g. disabled by
-                    // user setting (PR 5.5). No affordance lit up.
-                }
-                Err(e) => {
-                    tracing::warn!(
-                        session_id = %session.summary.session_id,
-                        turn_id = %merged_turn.turn_id,
-                        error = %e,
-                        "checkpoint capture failed",
-                    );
-                }
-            }
-        }
-
         if status == TurnStatus::Failed {
             self.publish(RuntimeEvent::Error {
                 message: merged_turn.output.clone(),
@@ -5634,19 +5396,6 @@ impl RuntimeCore {
             return Err(format!("Unknown session `{session_id}`."));
         }
 
-        // Reclaim checkpoint state associated with this session. Fire-
-        // and-forget semantics on failure: a logged warning is better
-        // than a failed delete when the underlying session rows are
-        // already gone. The GC pass will eventually sweep anything we
-        // miss here.
-        if let Err(e) = self.checkpoints.delete_for_session(&session_id).await {
-            tracing::warn!(
-                session_id = %session_id,
-                error = %e,
-                "checkpoint cleanup for deleted session failed",
-            );
-        }
-
         // Drop the session's permission policy so it doesn't grow forever.
         self.session_policies.lock().await.remove(&session_id);
         // And drop any in-flight deferred wakeup/cron fires for this
@@ -5689,7 +5438,6 @@ mod tests {
             vec![],
             Arc::new(OrchestrationService::new()),
             Arc::new(PersistenceService::in_memory().expect("in-memory db should initialize")),
-            Arc::new(zenui_checkpoints::NoopCheckpointStore),
             None,
             "/tmp".to_string(),
             "test".to_string(),
@@ -6064,7 +5812,6 @@ mod tests {
             vec![adapter],
             Arc::new(OrchestrationService::new()),
             Arc::new(PersistenceService::in_memory().expect("in-memory db should initialize")),
-            Arc::new(zenui_checkpoints::NoopCheckpointStore),
             None,
             "/tmp/zenui-test/threads".to_string(),
             "test-app".to_string(),
@@ -6167,7 +5914,6 @@ mod tests {
             vec![Arc::new(InterleavingAdapter)],
             Arc::new(OrchestrationService::new()),
             Arc::new(PersistenceService::in_memory().expect("in-memory db should initialize")),
-            Arc::new(zenui_checkpoints::NoopCheckpointStore),
             None,
             "/tmp/zenui-test/threads".to_string(),
             "test-app".to_string(),
@@ -6253,7 +5999,6 @@ mod tests {
             vec![Arc::new(FakeAdapter)],
             Arc::new(OrchestrationService::new()),
             Arc::new(PersistenceService::in_memory().expect("in-memory db should initialize")),
-            Arc::new(zenui_checkpoints::NoopCheckpointStore),
             None,
             "/tmp/zenui-test/threads".to_string(),
             "test-app".to_string(),
@@ -6358,7 +6103,6 @@ mod tests {
             vec![Arc::new(SlowFakeAdapter)],
             Arc::new(OrchestrationService::new()),
             Arc::new(PersistenceService::in_memory().expect("in-memory db should initialize")),
-            Arc::new(zenui_checkpoints::NoopCheckpointStore),
             None,
             "/tmp/zenui-test/threads".to_string(),
             "test-app".to_string(),
@@ -6561,7 +6305,6 @@ mod tests {
             vec![adapter],
             Arc::new(OrchestrationService::new()),
             Arc::new(PersistenceService::in_memory().expect("in-memory db should initialize")),
-            Arc::new(zenui_checkpoints::NoopCheckpointStore),
             None,
             "/tmp/zenui-test/threads".to_string(),
             "test-app".to_string(),
@@ -6745,7 +6488,6 @@ mod tests {
             vec![adapter],
             Arc::new(OrchestrationService::new()),
             Arc::new(PersistenceService::in_memory().expect("in-memory db should initialize")),
-            Arc::new(zenui_checkpoints::NoopCheckpointStore),
             None,
             "/tmp/zenui-test/threads".to_string(),
             "test-app".to_string(),
@@ -6948,7 +6690,6 @@ mod tests {
             vec![Arc::new(FailingAdapter)],
             Arc::new(OrchestrationService::new()),
             Arc::new(PersistenceService::in_memory().expect("in-memory db should initialize")),
-            Arc::new(zenui_checkpoints::NoopCheckpointStore),
             None,
             "/tmp/zenui-test/threads".to_string(),
             "test-app".to_string(),
@@ -7018,7 +6759,6 @@ mod tests {
             vec![Arc::new(FakeAdapter)],
             Arc::new(OrchestrationService::new()),
             Arc::new(PersistenceService::in_memory().expect("in-memory db should initialize")),
-            Arc::new(zenui_checkpoints::NoopCheckpointStore),
             None,
             "/tmp/zenui-test/threads".to_string(),
             "test-app".to_string(),
@@ -7090,7 +6830,6 @@ mod tests {
             vec![Arc::new(FakeAdapter)],
             Arc::new(OrchestrationService::new()),
             persistence.clone(),
-            Arc::new(zenui_checkpoints::NoopCheckpointStore),
             None,
             "/tmp/zenui-test/threads".to_string(),
             "test-app".to_string(),
@@ -7215,7 +6954,6 @@ mod tests {
             vec![Arc::new(FakeAdapter)],
             Arc::new(OrchestrationService::new()),
             persistence.clone(),
-            Arc::new(zenui_checkpoints::NoopCheckpointStore),
             None,
             "/tmp/zenui-test/threads".to_string(),
             "test-app".to_string(),
@@ -7248,7 +6986,6 @@ mod tests {
             vec![Arc::new(FakeAdapter)],
             Arc::new(OrchestrationService::new()),
             persistence.clone(),
-            Arc::new(zenui_checkpoints::NoopCheckpointStore),
             None,
             "/tmp/zenui-test/threads".to_string(),
             "test-app".to_string(),
@@ -7332,7 +7069,6 @@ mod tests {
             vec![adapter.clone()],
             Arc::new(OrchestrationService::new()),
             persistence.clone(),
-            Arc::new(zenui_checkpoints::NoopCheckpointStore),
             None,
             "/tmp/zenui-test/threads".to_string(),
             "test-app".to_string(),
@@ -7427,7 +7163,6 @@ mod tests {
             vec![adapter.clone()],
             Arc::new(OrchestrationService::new()),
             persistence.clone(),
-            Arc::new(zenui_checkpoints::NoopCheckpointStore),
             None,
             "/tmp/zenui-test/threads".to_string(),
             "test-app".to_string(),
@@ -7494,7 +7229,6 @@ mod tests {
             vec![adapter.clone()],
             Arc::new(OrchestrationService::new()),
             persistence.clone(),
-            Arc::new(zenui_checkpoints::NoopCheckpointStore),
             None,
             "/tmp/zenui-test/threads".to_string(),
             "test-app".to_string(),
@@ -7602,7 +7336,6 @@ mod tests {
             })],
             Arc::new(OrchestrationService::new()),
             Arc::clone(&persistence),
-            Arc::new(zenui_checkpoints::NoopCheckpointStore),
             None,
             "/tmp/zenui-test/threads".to_string(),
             "test-app".to_string(),
@@ -7724,7 +7457,6 @@ mod tests {
             vec![Arc::new(BoringToolAdapter)],
             Arc::new(OrchestrationService::new()),
             Arc::clone(&persistence),
-            Arc::new(zenui_checkpoints::NoopCheckpointStore),
             None,
             "/tmp/zenui-test/threads".to_string(),
             "test-app".to_string(),
@@ -7887,7 +7619,6 @@ mod tests {
             vec![adapter],
             Arc::new(OrchestrationService::new()),
             Arc::new(PersistenceService::in_memory().expect("in-memory db should initialize")),
-            Arc::new(zenui_checkpoints::NoopCheckpointStore),
             None,
             "/tmp/zenui-test/threads".to_string(),
             "test-app".to_string(),
@@ -8064,7 +7795,6 @@ mod tests {
             vec![adapter],
             Arc::new(OrchestrationService::new()),
             Arc::new(PersistenceService::in_memory().expect("in-memory db should initialize")),
-            Arc::new(zenui_checkpoints::NoopCheckpointStore),
             None,
             "/tmp/zenui-test/threads".to_string(),
             "test-app".to_string(),
@@ -8151,7 +7881,6 @@ mod tests {
             vec![Arc::new(FakeAdapter)],
             Arc::new(OrchestrationService::new()),
             Arc::new(PersistenceService::in_memory().expect("in-memory db should initialize")),
-            Arc::new(zenui_checkpoints::NoopCheckpointStore),
             None,
             "/tmp/zenui-test/threads".to_string(),
             "test-app".to_string(),

@@ -30,10 +30,7 @@ function UserMessageInner({
   return (
     <div className="group flex items-start justify-end gap-1">
       {/* Hover-revealed copy button outside-left of the right-aligned
-          bubble. The rewind affordance lives on the `RewindDivider`
-          above this row — deliberately always-visible there, not
-          hidden on hover, because discoverability of "you can undo
-          the agent's work" matters more than a tidy toolbar. */}
+          bubble. */}
       {input.length > 0 && (
         <CopyButton
           text={input}

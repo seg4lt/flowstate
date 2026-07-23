@@ -15,7 +15,6 @@ import { UserMessage } from "./user-message";
 import { AgentMessage } from "./agent-message";
 import { CompactBlock } from "./compact-block";
 import { MemoryRecallBlock } from "./memory-recall-block";
-import { RewindDivider } from "./rewind-divider";
 import { useEditStandaloneSetting } from "@/hooks/use-edit-standalone-setting";
 
 const GROUP_DEFAULT_VISIBLE = 5;
@@ -547,8 +546,8 @@ function formatTurnDuration(ms: number): string {
 /** Tiny authorship chip rendered above the user bubble for turns the
  *  runtime injected on the user's behalf. Without it, a `/loop`
  *  re-firing the same `ScheduleWakeup` prompt looks like the user
- *  retyped the same message N times in a row — same bubble, same
- *  rewind divider, no disambiguation. The chip + the muted bubble
+ *  retyped the same message N times in a row — same bubble, no
+ *  disambiguation. The chip + the muted bubble
  *  variant on `<UserMessage>` are what tell those apart. */
 function TurnSourceChip({ source }: { source: TurnSource }) {
   let label: string;
@@ -633,19 +632,6 @@ function TurnViewInner({ item, onOpenAttachment }: TurnViewProps) {
     <div className="space-y-3">
       {item.input !== null && item.input !== "" && (
         <>
-          {/* Divider + "Restore to before" pill. Sits ABOVE the user
-              message so it visually separates one exchange from the
-              next and makes the rewind affordance the first thing
-              the eye lands on when scanning the thread. The divider
-              itself no-ops when we don't have a turn id yet (the
-              streaming-echo row before turn_started lands).
-
-              We deliberately keep the divider for system-injected
-              turns (wakeup / peer): the user may still want to roll
-              back the side effects of a fired turn even though they
-              didn't type its prompt. The chip below disambiguates
-              authorship — that's enough. */}
-          <RewindDivider turnId={item.turnId} />
           {item.source && item.source !== "user" && (
             <TurnSourceChip source={item.source} />
           )}

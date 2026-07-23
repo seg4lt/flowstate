@@ -224,6 +224,20 @@ pub async fn bootstrap_core_async(config: &DaemonConfig) -> Result<InProcessCore
             .context("failed to initialize sqlite persistence")?,
     );
 
+    // Remove snapshots left by versions that still shipped workspace
+    // checkpoints. The corresponding SQLite tables are dropped by the
+    // persistence migration; this removes the detached blobs/manifests.
+    let legacy_checkpoint_dir = working_directory.join(".zenui").join("checkpoints");
+    if legacy_checkpoint_dir.exists() {
+        if let Err(error) = std::fs::remove_dir_all(&legacy_checkpoint_dir) {
+            tracing::warn!(
+                path = %legacy_checkpoint_dir.display(),
+                %error,
+                "failed to remove legacy checkpoint data",
+            );
+        }
+    }
+
     let threads_dir = working_directory
         .join("threads")
         .to_string_lossy()
@@ -247,58 +261,10 @@ pub async fn bootstrap_core_async(config: &DaemonConfig) -> Result<InProcessCore
         Arc::new(MultiTurnObserver::new(observers))
     };
 
-    // Checkpoint store — on-disk content-addressed snapshot backing
-    // the `RewindFiles` / per-turn revert feature. Lives next to the
-    // sqlite database under the same `.zenui` data dir; blobs and
-    // manifests never touch the user's project tree. A failure here is
-    // fatal because checkpoints are part of the runtime contract — if
-    // we can't open the store we can't guarantee rewind semantics and
-    // it's safer to refuse to start than to silently run without it.
-    let checkpoints_dir = working_directory.join(".zenui").join("checkpoints");
-    let checkpoints: Arc<dyn zenui_checkpoints::CheckpointStore> = Arc::new(
-        zenui_checkpoints::FsCheckpointStore::open(checkpoints_dir, persistence.clone())
-            .context("failed to open checkpoint store")?,
-    );
-
-    // Background GC task. Runs every 6 hours to reclaim orphan blobs
-    // (referenced by no live manifest and no live cache row), orphan
-    // manifest files, and stale file_state cache rows (>90 days).
-    // An immediate sweep on boot would fight with any session-delete
-    // operations the user might be racing through the UI, so we wait
-    // one interval before the first run. The task is fire-and-forget
-    // — errors are logged but never bubble up to the daemon.
-    {
-        let checkpoints_gc = checkpoints.clone();
-        tokio::spawn(async move {
-            let mut ticker = tokio::time::interval(std::time::Duration::from_secs(6 * 60 * 60));
-            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            // Skip the first immediate tick; `interval` fires one right
-            // at boot which would collide with startup reconciliation.
-            ticker.tick().await;
-            loop {
-                ticker.tick().await;
-                match checkpoints_gc.collect_garbage().await {
-                    Ok(report) => {
-                        tracing::debug!(
-                            blobs_deleted = report.blobs_deleted,
-                            manifests_deleted = report.manifests_deleted,
-                            cache_rows_deleted = report.cache_rows_deleted,
-                            "checkpoint gc sweep complete",
-                        );
-                    }
-                    Err(e) => {
-                        tracing::warn!("checkpoint gc failed: {e}");
-                    }
-                }
-            }
-        });
-    }
-
     let runtime_core = Arc::new(RuntimeCore::new(
         adapters,
         orchestration,
         persistence,
-        checkpoints,
         Some(turn_observer),
         threads_dir,
         config.app_name.clone(),
@@ -315,7 +281,6 @@ pub async fn bootstrap_core_async(config: &DaemonConfig) -> Result<InProcessCore
     // already-open SQLite handle — cheap and idempotent.
     runtime_core.reconcile_startup().await;
     runtime_core.seed_provider_enablement().await;
-    runtime_core.seed_checkpoint_enablement().await;
     // Boot the wakeup scheduler. Rehydrates pending `scheduled_wakeups`
     // rows from persistence and arms an in-memory tokio timer for each
     // — past-due rows (daemon was down at their `fire_at`) fire on the

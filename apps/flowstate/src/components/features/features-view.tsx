@@ -8,7 +8,6 @@ import {
   GitBranch,
   GitCompare,
   Globe,
-  History,
   Keyboard,
   MessageSquare,
   Search,
@@ -313,18 +312,6 @@ const FEATURES: FeatureCardProps[] = [
       "Stacks as chips above the composer until you actually send",
     ],
     accent: "oklch(0.78 0.14 100 / 0.45)",
-  },
-  {
-    icon: <History className="h-5 w-5" />,
-    title: "Checkpoints",
-    blurb:
-      "Every turn snapshots the files the agent touched, so you can rewind the workspace to any prior message in the thread.",
-    bullets: [
-      "Dry-run preview shows exactly what restore / delete / skip will do",
-      "Detects out-of-band edits and asks before overwriting",
-      "Rewind to any message — the conversation stays put, the files snap back",
-    ],
-    accent: "oklch(0.78 0.15 50 / 0.45)",
   },
   {
     icon: <GitBranch className="h-5 w-5" />,

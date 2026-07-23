@@ -7863,24 +7863,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "zenui-checkpoints"
-version = "0.2.40"
-dependencies = [
- "async-trait",
- "blake3",
- "chrono",
- "ignore",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 1.0.69",
- "tokio",
- "tracing",
- "uuid",
- "zenui-persistence",
-]
-
-[[package]]
 name = "zenui-daemon-core"
 version = "0.2.40"
 dependencies = [
@@ -7894,7 +7876,6 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
- "zenui-checkpoints",
  "zenui-persistence",
  "zenui-provider-api",
  "zenui-runtime-core",
@@ -7953,7 +7934,6 @@ dependencies = [
  "tracing",
  "uuid",
  "vt100",
- "zenui-checkpoints",
  "zenui-persistence",
  "zenui-provider-api",
 ]

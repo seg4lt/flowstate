@@ -1,10 +1,8 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type {
   AttachmentData,
-  CheckpointSettings,
   ClientMessage,
   ContextBreakdown,
-  RewindOutcomeWire,
   ServerMessage,
 } from "./types";
 
@@ -49,75 +47,6 @@ export async function getContextUsage(
   if (resp?.type === "context_usage") return resp.breakdown ?? null;
   if (resp?.type === "error") throw new Error(resp.message);
   throw new Error("unexpected response to get_context_usage");
-}
-
-/**
- * Rewind the session's workspace to its state just before `turnId`.
- *
- * Two flags that are ALWAYS explicit on the wire (the Rust enum has
- * them as bare `bool` not `Option<bool>` — the TS types reflect that
- * faithfully):
- *
- * - `dryRun` — when true, the runtime reports the paths it WOULD
- *   touch and leaves disk unchanged. Use this to render the preview
- *   dialog. Defaults to false.
- * - `confirmConflicts` — when false (default), any file the session
- *   has seen modified elsewhere since last observation causes the
- *   call to halt with `NeedsConfirmation`. Re-issue with `true` to
- *   proceed and clobber the outside change.
- *
- * Returns the structured outcome (applied | needs_confirmation |
- * unavailable); callers exhaustively switch on `outcome.kind`.
- * Throws only on transport errors or infrastructure `Error`
- * responses (IO failure, sqlite, etc) — semantic "unavailable"
- * states surface as an Applied/Unavailable outcome, not an exception.
- */
-export async function rewindFiles(params: {
-  sessionId: string;
-  turnId: string;
-  dryRun?: boolean;
-  confirmConflicts?: boolean;
-}): Promise<RewindOutcomeWire> {
-  const resp = await sendMessage({
-    type: "rewind_files",
-    session_id: params.sessionId,
-    turn_id: params.turnId,
-    dry_run: params.dryRun ?? false,
-    confirm_conflicts: params.confirmConflicts ?? false,
-  });
-  if (resp?.type === "rewind_files_result") return resp.outcome;
-  if (resp?.type === "error") throw new Error(resp.message);
-  throw new Error("unexpected response to rewind_files");
-}
-
-/**
- * Fetch the current checkpoint settings (global default + any project
- * overrides). Bootstrap already ships the same payload on first
- * connect; this API exists for explicit refreshes (settings dialog
- * reopen, after a long sleep, etc.).
- */
-export async function getCheckpointSettings(): Promise<CheckpointSettings> {
-  const resp = await sendMessage({ type: "get_checkpoint_settings" });
-  if (resp?.type === "checkpoint_settings_snapshot") return resp.settings;
-  if (resp?.type === "error") throw new Error(resp.message);
-  throw new Error("unexpected response to get_checkpoint_settings");
-}
-
-/**
- * Flip the global checkpoint-enablement flag. Returns the new
- * snapshot so callers can update their local cache without waiting
- * for the `CheckpointEnablementChanged` broadcast round-trip.
- */
-export async function setCheckpointsGlobalEnabled(
-  enabled: boolean,
-): Promise<CheckpointSettings> {
-  const resp = await sendMessage({
-    type: "set_checkpoints_enabled",
-    enabled,
-  });
-  if (resp?.type === "checkpoint_settings_snapshot") return resp.settings;
-  if (resp?.type === "error") throw new Error(resp.message);
-  throw new Error("unexpected response to set_checkpoints_enabled");
 }
 
 /** Result handle returned by [`connectStream`]. Call `cancel()` from

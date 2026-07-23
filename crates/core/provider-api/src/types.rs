@@ -983,7 +983,7 @@ pub fn features_for_kind(kind: ProviderKind) -> ProviderFeatures {
 
         // Codex CLI adapter has native `reasoning_effort` on its
         // turn API. None of the other cross-provider features (tool
-        // heartbeats, compact summaries, file checkpoints, etc.) map
+        // heartbeats, compact summaries, and similar events) map
         // to anything the Codex protocol surfaces today.
         //
         // `goal_tracking` is on: codex's `/goal` feature (added in
@@ -1500,11 +1500,6 @@ pub struct BootstrapPayload {
     pub ws_url: Option<String>,
     pub providers: Vec<ProviderStatus>,
     pub snapshot: AppSnapshot,
-    /// Current checkpoint-enablement snapshot — the global default +
-    /// every project override. Shipped on bootstrap so the frontend
-    /// renders settings UI without a second round-trip, and refreshed
-    /// via `RuntimeEvent::CheckpointEnablementChanged`.
-    pub checkpoint_settings: crate::messages::CheckpointSettings,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
