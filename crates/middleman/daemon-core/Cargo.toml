@@ -12,6 +12,7 @@ publish = false
 # "middleman bridges lifecycle + transport; it never picks providers"
 # layering rule honest.
 default = []
+standalone-binary = []
 
 # Transports. Each concrete transport is an optional dep; daemon-core
 # re-exports it under the matching feature so consumers only need a

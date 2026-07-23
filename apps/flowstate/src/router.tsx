@@ -4,6 +4,7 @@ import {
   createRoute,
   createRouter,
   Outlet,
+  useNavigate,
   useParams,
 } from "@tanstack/react-router";
 import { AppSidebar } from "@/components/app-sidebar";
@@ -28,7 +29,6 @@ import { RoutePromptOverlay } from "@/components/chat/route-prompt-overlay";
 import { CodeView } from "@/components/code/code-view";
 import { ProjectHomeView } from "@/components/project/project-home-view";
 import { SettingsView } from "@/components/settings/settings-view";
-import { UsageView } from "@/components/usage/usage-view";
 import { FeaturesView } from "@/components/features/features-view";
 import { TerminalView } from "@/components/terminal/TerminalView";
 import { TerminalArchiveView } from "@/components/terminal/TerminalArchiveView";
@@ -41,6 +41,11 @@ import { isTerminalFocused } from "@/lib/terminal-focus";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
 import { ShortcutsDialog } from "@/lib/keyboard-shortcuts";
 import { ProjectPicker } from "@/components/project/project-picker";
+import {
+  OPEN_PROJECT_TERMINAL_EVENT,
+  openDefaultTerminalThread,
+  type OpenProjectTerminalDetail,
+} from "@/lib/open-terminal-thread";
 
 const SIDEBAR_WIDTH_KEY = "flowstate:sidebar-width";
 const SIDEBAR_MIN_WIDTH = 200;
@@ -490,6 +495,7 @@ function AppLayout() {
           <ProviderEnabledProvider>
             <AppProvider>
               <TerminalProvider>
+                <OpenProjectTerminalBridge />
                 {popout ? <PopoutShell /> : <AppShell />}
               </TerminalProvider>
             </AppProvider>
@@ -498,6 +504,35 @@ function AppLayout() {
       </ContextDisplaySettingProvider>
     </ThemeProvider>
   );
+}
+
+function OpenProjectTerminalBridge() {
+  const { dispatch } = useTerminal();
+  const navigate = useNavigate();
+
+  React.useEffect(() => {
+    const handleOpenProject = (event: Event) => {
+      const { projectKey, cwd, title } = (
+        event as CustomEvent<OpenProjectTerminalDetail>
+      ).detail;
+      void openDefaultTerminalThread({
+        dispatch,
+        navigate: (terminalId) =>
+          navigate({
+            to: "/terminal/$terminalId",
+            params: { terminalId },
+          }),
+        projectKey,
+        cwd,
+        title,
+      });
+    };
+    window.addEventListener(OPEN_PROJECT_TERMINAL_EVENT, handleOpenProject);
+    return () =>
+      window.removeEventListener(OPEN_PROJECT_TERMINAL_EVENT, handleOpenProject);
+  }, [dispatch, navigate]);
+
+  return null;
 }
 
 const rootRoute = createRootRoute({
@@ -599,12 +634,6 @@ const settingsRoute = createRoute({
   component: SettingsView,
 });
 
-const usageRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/usage",
-  component: UsageView,
-});
-
 const featuresRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/features",
@@ -638,7 +667,6 @@ const routeTree = rootRoute.addChildren([
   browseRoute,
   projectRoute,
   settingsRoute,
-  usageRoute,
   featuresRoute,
   terminalRoute,
   terminalArchiveRoute,

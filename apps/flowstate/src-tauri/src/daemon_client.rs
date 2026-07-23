@@ -3,7 +3,7 @@
 //! Phase 5 of the architecture plan ("flip webview to HTTP-via-
 //! proxy") plus Phase 6 prep: the `#[tauri::command]` bodies for
 //! the app-layer commands (user_config / usage / …) route through
-//! this client instead of calling `UserConfigStore` / `UsageStore`
+//! this client instead of calling `UserConfigStore`
 //! directly.
 //!
 //! Why route via HTTP even when the daemon is still embedded in the
@@ -29,13 +29,8 @@ use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
 use tokio::sync::watch;
 
-use flowstate_app_layer::usage::{
-    TopSessionRow, UsageAgentPayload, UsageBucket, UsageGroupBy, UsageRange, UsageSummaryPayload,
-    UsageTimeseriesPayload,
-};
 use flowstate_app_layer::user_config::{ProjectDisplay, ProjectWorktree, SessionDisplay};
 use std::collections::HashMap;
-use zenui_provider_api::RateLimitInfo;
 
 /// Shared client. Holds a `reqwest::Client` + a `watch::Receiver`
 /// over the base URL so a daemon respawn (Phase 6) can publish a
@@ -269,72 +264,6 @@ impl DaemonClient {
             )
             .await?;
         Ok(())
-    }
-
-    // ── usage analytics ────────────────────────────────────────
-
-    pub async fn get_usage_summary(
-        &self,
-        range: UsageRange,
-        group_by: Option<UsageGroupBy>,
-    ) -> Result<UsageSummaryPayload, String> {
-        self.post(
-            "/api/usage/summary",
-            &serde_json::json!({ "range": range, "group_by": group_by }),
-        )
-        .await
-    }
-
-    pub async fn get_usage_timeseries(
-        &self,
-        range: UsageRange,
-        bucket: UsageBucket,
-        split_by: Option<UsageGroupBy>,
-    ) -> Result<UsageTimeseriesPayload, String> {
-        self.post(
-            "/api/usage/timeseries",
-            &serde_json::json!({ "range": range, "bucket": bucket, "split_by": split_by }),
-        )
-        .await
-    }
-
-    pub async fn get_top_sessions(
-        &self,
-        range: UsageRange,
-        limit: Option<u32>,
-    ) -> Result<Vec<TopSessionRow>, String> {
-        self.post(
-            "/api/usage/top_sessions",
-            &serde_json::json!({ "range": range, "limit": limit }),
-        )
-        .await
-    }
-
-    pub async fn get_usage_by_agent(&self, range: UsageRange) -> Result<UsageAgentPayload, String> {
-        self.post(
-            "/api/usage/by_agent",
-            &serde_json::json!({ "range": range }),
-        )
-        .await
-    }
-
-    pub async fn get_usage_by_agent_role(
-        &self,
-        range: UsageRange,
-    ) -> Result<UsageAgentPayload, String> {
-        self.post(
-            "/api/usage/by_agent_role",
-            &serde_json::json!({ "range": range }),
-        )
-        .await
-    }
-
-    /// Last-seen snapshot of every rate-limit bucket. Called once
-    /// on app boot to seed `state.rateLimits` so the chat-toolbar
-    /// chips render their persisted values immediately instead of
-    /// staying blank until the user sends their first message.
-    pub async fn get_rate_limit_cache(&self) -> Result<Vec<RateLimitInfo>, String> {
-        self.get("/api/usage/rate_limit_cache").await
     }
 }
 

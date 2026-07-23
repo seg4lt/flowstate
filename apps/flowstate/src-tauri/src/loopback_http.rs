@@ -1,13 +1,7 @@
 //! Loopback HTTP transport mounted alongside the Tauri transport.
 //!
-//! Every flowstate session running on a non-Claude-SDK provider
-//! (opencode, Copilot SDK, Claude CLI, Codex, Copilot CLI) spawns a
-//! per-session `flowstate mcp-server` subprocess that needs to call
-//! back into the runtime for orchestration dispatch. This module is
-//! the server side of that loopback: binds `127.0.0.1:0`, writes a
-//! 0600 handshake file under the app data dir, and shares the same
-//! `Arc<RuntimeCore>` with the primary Tauri transport so every
-//! route reflects live runtime state.
+//! Loopback HTTP transport used by the `flow` CLI and app-owned
+//! project/config endpoints. It shares the same runtime as Tauri.
 //!
 //! # Why not reuse daemon-core's `run_blocking`?
 //!
@@ -40,11 +34,9 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use flowstate_app_layer::http::{router as app_layer_router, AppLayerApiState, OpenProjectSender};
-use flowstate_app_layer::usage::UsageStore;
 use flowstate_app_layer::user_config::UserConfigStore;
 use serde::Serialize;
 use zenui_daemon_core::{Transport, TransportHandle};
-use zenui_provider_api::{OrchestrationIpcHandle, OrchestrationIpcInfo};
 use zenui_runtime_core::{ConnectionObserver, RuntimeCore};
 use zenui_transport_http::HttpTransport;
 
@@ -61,10 +53,6 @@ use zenui_transport_http::HttpTransport;
 pub struct Handshake {
     pub base_url: String,
     pub pid: u32,
-    /// Absolute path to the running `flowstate` binary (handles both
-    /// the UI and `flowstate mcp-server`). Lets the `flow` CLI run
-    /// `mcp-setup` without putting `flowstate` on `$PATH`.
-    pub executable_path: String,
     pub schema_version: u32,
     pub build_sha: &'static str,
 }
@@ -124,9 +112,7 @@ pub fn spawn(
     data_dir: &Path,
     runtime: Arc<RuntimeCore>,
     observer: Arc<dyn ConnectionObserver>,
-    ipc_handle: OrchestrationIpcHandle,
     user_config: UserConfigStore,
-    usage: Option<Arc<UsageStore>>,
     daemon_base_url: crate::daemon_client::DaemonBaseUrl,
     open_project: OpenProjectSender,
 ) -> Result<LoopbackHttp> {
@@ -139,7 +125,6 @@ pub fn spawn(
     // just needs to merge the raw `Router<()>` at serve time.
     let extra_router = app_layer_router(AppLayerApiState {
         user_config,
-        usage,
         open_project: Some(open_project),
     });
     let transport: Box<dyn Transport> =
@@ -160,26 +145,6 @@ pub fn spawn(
         .serve(runtime, observer)
         .context("serve loopback HTTP transport")?;
 
-    // Populate the shared IPC handle so every adapter that was
-    // constructed with a clone of it can now see the base URL. Use
-    // `current_exe()` for the binary path — that's the running
-    // `flowstate` binary which handles both the UI and the
-    // `mcp-server` subcommand. Failures here are non-fatal: if the
-    // cell was already populated (double-spawn, shouldn't happen
-    // outside dev), we log and continue with the existing value.
-    let executable_path =
-        std::env::current_exe().context("resolve current_exe for orchestration IPC handle")?;
-    let executable_path_for_handshake = executable_path.to_string_lossy().into_owned();
-    let info = OrchestrationIpcInfo {
-        base_url: base_url.clone(),
-        executable_path,
-    };
-    // Phase 5.5.1 — handle is now a `watch::Sender`-backed channel,
-    // so `publish` replaces any prior value rather than rejecting.
-    // Respawn cycles (Phase 6 daemon restart) publish the new port
-    // and adapters on the next session-spawn read the fresh URL.
-    ipc_handle.publish(info);
-
     // Phase 5 — publish the base URL to the DaemonClient channel so
     // the 22 app-layer Tauri commands can now reach the matching
     // HTTP handler (served on this same listener by the
@@ -190,7 +155,6 @@ pub fn spawn(
     let hs = Handshake {
         base_url: base_url.clone(),
         pid: std::process::id(),
-        executable_path: executable_path_for_handshake,
         schema_version: 1,
         build_sha: option_env!("FLOWSTATE_BUILD_SHA").unwrap_or("dev"),
     };

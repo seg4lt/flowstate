@@ -67,8 +67,6 @@ mod daemon_client;
 mod file_index;
 mod install_cli;
 mod loopback_http;
-mod mcp_setup_cmd;
-mod orphan_scan;
 use daemon_client::DaemonBaseUrl;
 use file_index::{ContentSearchOptions, FileIndexRegistry, ProjectFileListing, SearchTasks};
 // Phase 3 — user_config / usage / orchestration_adapters / git_worktree
@@ -78,18 +76,9 @@ use file_index::{ContentSearchOptions, FileIndexRegistry, ProjectFileListing, Se
 use flowstate_app_layer::git_worktree::{
     create_git_worktree_internal, list_git_worktrees_sync, resolve_git_root_sync, GitWorktree,
 };
-use flowstate_app_layer::orchestration_adapters::{
-    AppMetadataProviderImpl, WorktreeProvisionerImpl,
-};
-use flowstate_app_layer::usage::{
-    TopSessionRow, UsageAgentPayload, UsageBucket, UsageEvent, UsageGroupBy, UsageRange,
-    UsageStore, UsageSummaryPayload, UsageTimeseriesPayload,
-};
 use flowstate_app_layer::user_config::{
     ProjectDisplay, ProjectWorktree, SessionDisplay, UserConfigStore,
 };
-use tokio::sync::broadcast::error::RecvError;
-use zenui_provider_api::{OrchestrationIpcHandle, RuntimeEvent};
 
 use std::collections::HashMap;
 use std::sync::mpsc;
@@ -1528,10 +1517,7 @@ const CODE_VIEW_MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 /// by typing the exact name. fff's mmap-backed file table makes the
 /// full list cheap to materialise.
 #[tauri::command]
-fn list_project_files(
-    path: String,
-    state: State<Arc<FileIndexRegistry>>,
-) -> ProjectFileListing {
+fn list_project_files(path: String, state: State<Arc<FileIndexRegistry>>) -> ProjectFileListing {
     file_index::list_project_files(state.inner(), &path)
 }
 
@@ -1546,10 +1532,7 @@ fn list_project_files(
 /// No-op when `path` was never indexed; the next list call indexes
 /// it cold for free.
 #[tauri::command]
-fn reindex_project_files(
-    path: String,
-    state: State<Arc<FileIndexRegistry>>,
-) -> Result<(), String> {
+fn reindex_project_files(path: String, state: State<Arc<FileIndexRegistry>>) -> Result<(), String> {
     state.inner().reindex(Path::new(&path))
 }
 
@@ -1627,11 +1610,7 @@ fn write_project_file(path: String, file: String, contents: String) -> Result<()
 /// **parent** directory and re-join the basename, then check the
 /// final path lies inside the canonical project root.
 #[tauri::command]
-fn write_project_file_bytes(
-    path: String,
-    file: String,
-    bytes: Vec<u8>,
-) -> Result<(), String> {
+fn write_project_file_bytes(path: String, file: String, bytes: Vec<u8>) -> Result<(), String> {
     let project_path = Path::new(&path);
     let abs = project_path.join(&file);
     let project_canon = project_path
@@ -1681,9 +1660,7 @@ fn markdown_save_pasted_image(
             dir.display()
         ));
     }
-    let dir_canon = dir
-        .canonicalize()
-        .map_err(|e| format!("target dir: {e}"))?;
+    let dir_canon = dir.canonicalize().map_err(|e| format!("target dir: {e}"))?;
     if !dir_canon.starts_with(&project) {
         return Err("target directory is outside the project root".into());
     }
@@ -1752,8 +1729,7 @@ fn rasterise_svg(svg: &str, scale: f32) -> Result<RasterisedImage, String> {
     fontdb.load_system_fonts();
     opts.fontdb = std::sync::Arc::new(fontdb);
 
-    let tree = resvg::usvg::Tree::from_str(svg, &opts)
-        .map_err(|e| format!("parse svg: {e}"))?;
+    let tree = resvg::usvg::Tree::from_str(svg, &opts).map_err(|e| format!("parse svg: {e}"))?;
     let size = tree.size();
     let scale = scale.max(0.1);
     let width = ((size.width() as f32) * scale).ceil().max(1.0) as u32;
@@ -2016,14 +1992,9 @@ fn to_sub_path(project_canon: &Path, abs: &Path) -> Result<String, String> {
 /// sibling with the same name already exists (no silent overwrite).
 /// Returns the new file's project-relative sub-path.
 #[tauri::command]
-fn create_project_file(
-    path: String,
-    sub_path: String,
-    name: String,
-) -> Result<String, String> {
+fn create_project_file(path: String, sub_path: String, name: String) -> Result<String, String> {
     let basename = validate_basename(&name)?;
-    let (project_canon, final_path) =
-        resolve_new_path_in_dir(&path, &sub_path, &basename)?;
+    let (project_canon, final_path) = resolve_new_path_in_dir(&path, &sub_path, &basename)?;
     if final_path.exists() {
         return Err(format!("`{basename}` already exists"));
     }
@@ -2035,14 +2006,9 @@ fn create_project_file(
 /// if a sibling with the same name already exists. Returns the new
 /// directory's project-relative sub-path.
 #[tauri::command]
-fn create_project_dir(
-    path: String,
-    sub_path: String,
-    name: String,
-) -> Result<String, String> {
+fn create_project_dir(path: String, sub_path: String, name: String) -> Result<String, String> {
     let basename = validate_basename(&name)?;
-    let (project_canon, final_path) =
-        resolve_new_path_in_dir(&path, &sub_path, &basename)?;
+    let (project_canon, final_path) = resolve_new_path_in_dir(&path, &sub_path, &basename)?;
     if final_path.exists() {
         return Err(format!("`{basename}` already exists"));
     }
@@ -2056,11 +2022,7 @@ fn create_project_dir(
 /// has none (so renaming `foo.md` → `bar` produces `bar.md`).
 /// Returns the new project-relative sub-path.
 #[tauri::command]
-fn rename_project_path(
-    path: String,
-    sub_path: String,
-    new_name: String,
-) -> Result<String, String> {
+fn rename_project_path(path: String, sub_path: String, new_name: String) -> Result<String, String> {
     let new_basename = validate_basename(&new_name)?;
     let project_path = Path::new(&path);
     let project_canon = project_path
@@ -2250,7 +2212,9 @@ async fn reveal_in_file_manager(path: String) -> Result<(), String> {
             let dir = if p.is_dir() {
                 p.clone()
             } else {
-                p.parent().map(|d| d.to_path_buf()).unwrap_or_else(|| p.clone())
+                p.parent()
+                    .map(|d| d.to_path_buf())
+                    .unwrap_or_else(|| p.clone())
             };
             Command::new("xdg-open").arg(&dir).status()
         }
@@ -2314,16 +2278,6 @@ struct AppLifecycle {
     lifecycle: Arc<DaemonLifecycle>,
 }
 
-/// Tauri-managed state wrapping the cross-platform sleep-prevention
-/// controller. macOS implements it via `caffeinate`; Windows via
-/// `SetThreadExecutionState`. Linux and other platforms have no
-/// backing OS hook today, so the state — and the commands that read
-/// it — aren't installed there. The frontend probes for command
-/// availability at startup (`useCaffeinateSupport()`), so an absent
-/// command simply hides the toggle in Settings.
-#[cfg(any(target_os = "macos", windows))]
-struct CaffeinateState(Arc<flowstate_app_layer::caffeinate::CaffeinateController>);
-
 /// Payload sent from the daemon spawn task to the
 /// `flowstate-daemon-ready` thread once bootstrap completes. The thread
 /// owns the `AppHandle` clone needed for `manage(...)`, but the daemon
@@ -2333,8 +2287,6 @@ struct CaffeinateState(Arc<flowstate_app_layer::caffeinate::CaffeinateController
 /// without it.
 struct DaemonReadyPayload {
     lifecycle: Arc<DaemonLifecycle>,
-    #[cfg(any(target_os = "macos", windows))]
-    caffeinate: Arc<flowstate_app_layer::caffeinate::CaffeinateController>,
 }
 
 /// Initialize tracing. Debug builds stream to stderr so `cargo tauri dev`
@@ -2504,12 +2456,7 @@ fn pty_paste_text(
 }
 
 #[tauri::command]
-fn pty_resize(
-    app: tauri::AppHandle,
-    id: String,
-    cols: u16,
-    rows: u16,
-) -> Result<(), String> {
+fn pty_resize(app: tauri::AppHandle, id: String, cols: u16, rows: u16) -> Result<(), String> {
     app.try_state::<transport_tauri::TauriDaemonState>()
         .ok_or_else(|| "runtime is not ready".to_string())?
         .runtime
@@ -2547,9 +2494,7 @@ fn stream_runtime_terminal(
             Ok(chunk) => {
                 offset = chunk.next_offset;
                 if !chunk.bytes.is_empty()
-                    && channel
-                        .send(PtyEvent::Data { bytes: chunk.bytes })
-                        .is_err()
+                    && channel.send(PtyEvent::Data { bytes: chunk.bytes }).is_err()
                 {
                     break;
                 }
@@ -2623,11 +2568,12 @@ async fn popout_thread(
     // query string is what the frontend keys off to render the
     // stripped shell — see `isPopoutWindow` in `src/lib/popout.ts`.
     let url = format!("/chat/{session_id}?popout=1");
-    let builder = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App(url.into()))
-        .title("flowstate — thread")
-        .inner_size(480.0, 720.0)
-        .min_inner_size(360.0, 480.0)
-        .always_on_top(always_on_top);
+    let builder =
+        tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App(url.into()))
+            .title("flowstate — thread")
+            .inner_size(480.0, 720.0)
+            .min_inner_size(360.0, 480.0)
+            .always_on_top(always_on_top);
 
     // Overlay traffic-light buttons over our custom in-app header so
     // popouts match the main window's frameless look. macOS-only — the
@@ -2638,10 +2584,7 @@ async fn popout_thread(
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true);
 
-    builder
-        .build()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    builder.build().map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Pop out a terminal thread into its own window. Uses `terminal-{id}` as
@@ -2662,23 +2605,20 @@ async fn popout_terminal(
     }
 
     let url = format!("/terminal/{terminal_id}?popout=1");
-    let builder = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App(url.into()))
-        .title("flowstate — terminal")
-        .inner_size(720.0, 480.0)
-        .min_inner_size(400.0, 300.0)
-        .always_on_top(always_on_top);
+    let builder =
+        tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App(url.into()))
+            .title("flowstate — terminal")
+            .inner_size(720.0, 480.0)
+            .min_inner_size(400.0, 300.0)
+            .always_on_top(always_on_top);
 
     #[cfg(target_os = "macos")]
     let builder = builder
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true);
 
-    builder
-        .build()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    builder.build().map(|_| ()).map_err(|e| e.to_string())
 }
-
 
 #[tauri::command]
 async fn set_window_always_on_top(
@@ -2725,178 +2665,6 @@ async fn set_user_config(
     value: String,
 ) -> Result<(), String> {
     base_url.client().set_user_config(key, value).await
-}
-
-// ─────────────────────────────────────────────────────────────────
-// user MCP — global MCP-server list at ~/.flowstate/mcp.json
-// ─────────────────────────────────────────────────────────────────
-//
-// File is canonical: every provider adapter loads it on session
-// spawn, the UI reads/writes through these two commands. No SQLite
-// mirror — would create a second source of truth. New sessions pick
-// up changes immediately; running sessions keep their config.
-
-/// Read `~/.flowstate/mcp.json` and return the parsed
-/// [`zenui_provider_api::McpConfigFile`] envelope. Missing or
-/// invalid file → empty `{mcpServers: {}}` (matches what each
-/// adapter sees on a malformed config). The reserved `flowstate`
-/// key is stripped at load time and never returned to the UI.
-#[tauri::command]
-async fn get_user_mcp_servers(
-    registry: State<'_, zenui_provider_api::UserMcpRegistry>,
-) -> Result<zenui_provider_api::McpConfigFile, String> {
-    let snapshot = registry.load();
-    Ok(zenui_provider_api::McpConfigFile {
-        mcp_servers: snapshot.servers,
-    })
-}
-
-/// Atomically replace the contents of `~/.flowstate/mcp.json` with
-/// the supplied server map. Each entry is validated with
-/// [`zenui_provider_api::validate_mcp_server_config`] before any
-/// write happens — invalid input rejects the whole update so the
-/// file never lands in a broken state. The reserved `"flowstate"`
-/// key is silently dropped if present (orchestration owns it).
-///
-/// Returns the written contents on success so the UI can re-render
-/// from the canonical source.
-#[tauri::command]
-async fn set_user_mcp_servers(
-    registry: State<'_, zenui_provider_api::UserMcpRegistry>,
-    servers: std::collections::BTreeMap<String, zenui_provider_api::McpServerConfig>,
-) -> Result<zenui_provider_api::McpConfigFile, String> {
-    let mut clean = std::collections::BTreeMap::new();
-    for (name, cfg) in servers {
-        if name == zenui_provider_api::RESERVED_FLOWSTATE_KEY {
-            continue;
-        }
-        zenui_provider_api::validate_mcp_server_config(&name, &cfg)?;
-        clean.insert(name, cfg);
-    }
-    let cfg = zenui_provider_api::McpConfigFile {
-        mcp_servers: clean,
-    };
-    zenui_provider_api::write_mcp_config_file(registry.path(), &cfg)
-        .map_err(|e| format!("write mcp.json: {e}"))?;
-    Ok(cfg)
-}
-
-// ─────────────────────────────────────────────────────────────────
-// Sleep prevention — keeps the display awake while turns are running
-// ─────────────────────────────────────────────────────────────────
-//
-// Thin wrappers over the `CaffeinateController` Tauri-managed state.
-// All coordination (single-instance, respawn semantics, force-kill)
-// lives in the controller; these commands just surface user-driven
-// actions and a status snapshot. macOS implements the underlying
-// hook with `caffeinate`; Windows with `SetThreadExecutionState`.
-// Other platforms don't register the state or the commands; the
-// settings UI hides the toggle when the command isn't available.
-
-#[cfg(any(target_os = "macos", windows))]
-#[tauri::command]
-fn caffeinate_status(
-    state: State<'_, CaffeinateState>,
-) -> flowstate_app_layer::caffeinate::CaffeinateStatus {
-    state.0.status()
-}
-
-/// Settings UI calls this after writing the `system.caffeinate` key
-/// so the controller acts on the change immediately (release the
-/// hook if just disabled; arm it if just enabled and turns are in
-/// flight). Without this hop the controller would still pick up the
-/// change at the next turn boundary, but the UI feels laggy.
-#[cfg(any(target_os = "macos", windows))]
-#[tauri::command]
-fn caffeinate_refresh(state: State<'_, CaffeinateState>) {
-    state.0.refresh();
-}
-
-/// User clicked "Force kill" in settings. Releases the active hook
-/// immediately. Setting stays enabled — caffeinate will re-arm
-/// naturally on the next 0→1 turn transition (after current in-flight
-/// turns finish).
-#[cfg(any(target_os = "macos", windows))]
-#[tauri::command]
-fn caffeinate_kill(state: State<'_, CaffeinateState>) {
-    state.0.force_kill();
-}
-
-// ─────────────────────────────────────────────────────────────────
-// User-configured binary search paths
-// ─────────────────────────────────────────────────────────────────
-//
-// `binaries.search_paths` is a JSON-encoded array of directories
-// the user has added as the explicit "look here too" escape hatch
-// for `find_cli_binary`. Used when their `claude` / `codex` /
-// `copilot` is installed somewhere our PATH walk + curated
-// fallbacks don't cover — particularly common on Windows GUI
-// launches where the inherited PATH is much narrower than the
-// user's shell.
-
-/// Read `binaries.search_paths` from the store, parse the JSON, and
-/// push the resulting directories into the process-wide resolver.
-/// Called once at daemon startup and again from `refresh_binary_
-/// search_paths` after the settings UI writes a new value. Quiet on
-/// failure — a malformed entry shouldn't crash the daemon, just log
-/// and leave the previous list in place.
-fn apply_binary_search_paths_from_config(store: &UserConfigStore) {
-    const KEY: &str = "binaries.search_paths";
-    let raw = match store.get(KEY) {
-        Ok(Some(s)) => s,
-        Ok(None) => {
-            // No user override yet — clear so a previously-applied
-            // value from this session doesn't linger after the user
-            // emptied the setting.
-            zenui_provider_api::set_extra_search_paths(Vec::new());
-            return;
-        }
-        Err(err) => {
-            tracing::warn!(%err, "failed to read binaries.search_paths from user config; leaving previous list applied");
-            return;
-        }
-    };
-    let parsed: Vec<String> = match serde_json::from_str(&raw) {
-        Ok(v) => v,
-        Err(err) => {
-            tracing::warn!(
-                %err,
-                value = %raw,
-                "binaries.search_paths is not a JSON array of strings; ignoring"
-            );
-            return;
-        }
-    };
-    let paths: Vec<std::path::PathBuf> = parsed
-        .into_iter()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .map(std::path::PathBuf::from)
-        .collect();
-    tracing::debug!(count = paths.len(), "applying user-configured binary search paths");
-    zenui_provider_api::set_extra_search_paths(paths);
-}
-
-/// Settings UI calls this after writing the `binaries.search_paths`
-/// key so the in-process resolver picks up the change immediately —
-/// otherwise providers would only see the new list after a daemon
-/// restart. Idempotent.
-#[tauri::command]
-fn refresh_binary_search_paths(state: State<'_, UserConfigStore>) {
-    apply_binary_search_paths_from_config(&state);
-}
-
-/// Snapshot the current resolver state — primarily for the settings
-/// UI to render a "currently active" badge alongside the editable
-/// list, so users can verify the daemon is seeing what they
-/// configured. Returned as plain strings for trivial JSON
-/// serialization across the Tauri boundary.
-#[tauri::command]
-fn list_binary_search_paths() -> Vec<String> {
-    zenui_provider_api::extra_search_paths()
-        .into_iter()
-        .map(|p| p.to_string_lossy().into_owned())
-        .collect()
 }
 
 // Per-session and per-project display metadata: titles, names,
@@ -3020,82 +2788,6 @@ async fn delete_project_worktree(
     base_url.client().delete_project_worktree(project_id).await
 }
 
-// ─────────────────────────────────────────────────────────────────
-// usage — flowstate-app-owned analytics store
-// ─────────────────────────────────────────────────────────────────
-//
-// The Usage dashboard in the frontend reads per-turn aggregates
-// (cost, tokens, duration) sliced by time / provider / model /
-// session. Backed by `~/.flowstate/usage.sqlite` — its own file,
-// never shared with the SDK's database. The subscriber task in
-// `setup` writes rows into it on every `RuntimeEvent::TurnCompleted`.
-
-#[tauri::command]
-async fn get_usage_summary(
-    base_url: State<'_, DaemonBaseUrl>,
-    range: UsageRange,
-    group_by: Option<UsageGroupBy>,
-) -> Result<UsageSummaryPayload, String> {
-    base_url.client().get_usage_summary(range, group_by).await
-}
-
-#[tauri::command]
-async fn get_usage_timeseries(
-    base_url: State<'_, DaemonBaseUrl>,
-    range: UsageRange,
-    bucket: UsageBucket,
-    split_by: Option<UsageGroupBy>,
-) -> Result<UsageTimeseriesPayload, String> {
-    base_url
-        .client()
-        .get_usage_timeseries(range, bucket, split_by)
-        .await
-}
-
-#[tauri::command]
-async fn get_top_sessions(
-    base_url: State<'_, DaemonBaseUrl>,
-    range: UsageRange,
-    limit: Option<u32>,
-) -> Result<Vec<TopSessionRow>, String> {
-    base_url.client().get_top_sessions(range, limit).await
-}
-
-/// Per-agent dashboard breakdown. See the app-layer `UsageStore`
-/// method for the SQL shape.
-#[tauri::command]
-async fn get_usage_by_agent(
-    base_url: State<'_, DaemonBaseUrl>,
-    range: UsageRange,
-) -> Result<UsageAgentPayload, String> {
-    base_url.client().get_usage_by_agent(range).await
-}
-
-/// Two-row rollup of `usage_event_agents`. See the app-layer method
-/// for the SQL shape.
-#[tauri::command]
-async fn get_usage_by_agent_role(
-    base_url: State<'_, DaemonBaseUrl>,
-    range: UsageRange,
-) -> Result<UsageAgentPayload, String> {
-    base_url.client().get_usage_by_agent_role(range).await
-}
-
-/// Last-seen snapshot of every rate-limit bucket the providers have
-/// reported. The Anthropic 5-hour and weekly limits only land as a
-/// side-effect of inference responses — there is no API to poll for
-/// them — so we persist the latest value to `usage.sqlite` and seed
-/// `state.rateLimits` from this on app boot. The frontend dispatches
-/// one `seed_rate_limits` action with the returned vec; live
-/// `RuntimeEvent::RateLimitUpdated` events overwrite individual
-/// buckets via the existing `rate_limit_updated` reducer arm.
-#[tauri::command]
-async fn get_rate_limit_cache(
-    base_url: State<'_, DaemonBaseUrl>,
-) -> Result<Vec<zenui_provider_api::RateLimitInfo>, String> {
-    base_url.client().get_rate_limit_cache().await
-}
-
 /// Resolved cross-platform app data dir for Flowstate — the same
 /// directory the daemon and user_config sqlite live under. Surfaced
 /// to the Settings UI as a read-only row so users can copy the
@@ -3116,77 +2808,6 @@ fn get_app_data_dir(app: tauri::AppHandle) -> Result<String, String> {
 #[tauri::command]
 fn get_log_dir() -> Result<String, String> {
     Ok(default_log_dir().to_string_lossy().to_string())
-}
-
-/// Path to the cache directory holding the embedded Node.js runtime
-/// and the provider-SDK `node_modules/` trees (~350 MB after first
-/// launch). Surfaced in Settings so users can find / wipe the cache
-/// when troubleshooting a botched first install.
-#[tauri::command]
-fn get_cache_dir() -> Result<String, String> {
-    Ok(runtime_cache_dir()?.to_string_lossy().to_string())
-}
-
-/// Delete the entire runtime cache directory (`~/Library/Caches/zenui`
-/// on macOS — embedded Node, both SDK bridges, and the npm cache).
-/// Used by Settings → Diagnostics → Clear cache when a botched
-/// first install left the cache in a bad state.
-///
-/// Important caveat: the in-process `OnceLock`s in `embedded-node`
-/// and the bridge runtimes still hold paths into the now-deleted
-/// directory, so a relaunch is required before any provider-SDK
-/// session will work again. The frontend surfaces this in the
-/// "restart required" toast.
-///
-/// Returns Ok with the byte count freed (best-effort) so the toast
-/// can show how much was reclaimed; falls through to Ok(0) if the
-/// directory was already gone.
-#[tauri::command]
-fn clear_runtime_cache() -> Result<u64, String> {
-    let dir = runtime_cache_dir()?;
-    if !dir.exists() {
-        return Ok(0);
-    }
-    let freed = dir_size_best_effort(&dir);
-    std::fs::remove_dir_all(&dir)
-        .map_err(|e| format!("remove cache dir {}: {e}", dir.display()))?;
-    tracing::info!(
-        bytes = freed,
-        path = %dir.display(),
-        "runtime cache cleared on user request"
-    );
-    Ok(freed)
-}
-
-/// Shared resolver for both `get_cache_dir` and `clear_runtime_cache`
-/// so the path-shown and the path-deleted can never disagree.
-fn runtime_cache_dir() -> Result<std::path::PathBuf, String> {
-    Ok(dirs::cache_dir()
-        .ok_or_else(|| "could not resolve per-user cache dir".to_string())?
-        .join("zenui"))
-}
-
-/// Recursively sum file sizes under `dir`. Best-effort — IO errors
-/// (permission denied on a stray file, broken symlink, etc.) are
-/// swallowed so a partial measurement never blocks the user-facing
-/// "Clear cache" action.
-fn dir_size_best_effort(dir: &std::path::Path) -> u64 {
-    fn walk(p: &std::path::Path, acc: &mut u64) {
-        let Ok(entries) = std::fs::read_dir(p) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let Ok(meta) = entry.metadata() else { continue };
-            if meta.is_dir() {
-                walk(&entry.path(), acc);
-            } else {
-                *acc = acc.saturating_add(meta.len());
-            }
-        }
-    }
-    let mut total = 0u64;
-    walk(dir, &mut total);
-    total
 }
 
 /// Platform-appropriate default location for Flowstate's release-build
@@ -3506,20 +3127,6 @@ pub fn run() {
                 );
             }
 
-            // Orphan scan — first thing in setup, BEFORE we bind the
-            // loopback HTTP port. If a previous flowstate was SIGKILL'd
-            // (routine during `tauri dev` reload), its `opencode serve`
-            // and `flowstate mcp-server` grandchildren reparent to PID
-            // 1 and keep running on their old ports. Reap them now so
-            // this flowstate's new-port allocation can't collide and
-            // so zombie MCP proxies pointing at a dead port don't hang
-            // the next orchestration turn. Unix-only; on non-Unix this
-            // is a no-op returning 0.
-            let reaped = orphan_scan::reap_orphaned_subprocesses();
-            if reaped > 0 {
-                tracing::info!(reaped, "startup orphan scan reaped stale subprocesses");
-            }
-
             // Cross-platform per-user data directory. Tauri resolves
             // this to:
             //   - macOS:   ~/Library/Application Support/<bundle.id>/
@@ -3541,81 +3148,11 @@ pub fn run() {
             // belongs in the daemon's schema.
             let user_config_store =
                 UserConfigStore::open(&flowstate_root).expect("failed to open user_config store");
-            // Push the user's configured extra binary search paths
-            // into the process-wide resolver before any provider
-            // adapter spawns. The resolver consults this list right
-            // after PATH walk and before the curated platform
-            // fallbacks, giving users an explicit escape hatch for
-            // CLIs installed to non-standard locations (a frequent
-            // need on Windows where Tauri's GUI-launch PATH is much
-            // narrower than the user's shell PATH). The Tauri
-            // command `refresh_binary_search_paths` re-runs this
-            // helper after the settings UI writes a new value.
-            apply_binary_search_paths_from_config(&user_config_store);
             // Keep a clone for the orchestration adapters below —
             // `app.manage` takes ownership but UserConfigStore is
             // cheap to clone (Arc<Mutex<Connection>> inside).
             let user_config_for_orch = user_config_store.clone();
-            // Same trick for the sleep-prevention controller: it
-            // reads the `system.caffeinate` toggle on every turn
-            // boundary to decide whether to arm the OS hook (macOS
-            // `caffeinate` subprocess; Windows
-            // `SetThreadExecutionState`). Constructed below inside
-            // the daemon task once we have a tokio Handle to spawn
-            // any watcher onto.
-            #[cfg(any(target_os = "macos", windows))]
-            let user_config_for_caffeinate = user_config_store.clone();
             app.manage(user_config_store);
-
-            // User-defined global MCP servers (`~/.flowstate/mcp.json`).
-            // Cheap to clone (just a path); each adapter calls
-            // `load()` on the registry inside its own spawn path so
-            // file edits are picked up by new sessions without a
-            // daemon restart. Exposed to the Settings UI via
-            // `get_user_mcp_servers` / `set_user_mcp_servers` Tauri
-            // commands. Created here (outside the async spawn)
-            // because `app.manage` requires `&mut App`, which isn't
-            // `Send`.
-            let user_mcp_registry =
-                zenui_provider_api::UserMcpRegistry::new(&flowstate_root);
-            app.manage(user_mcp_registry);
-
-            // Open the usage analytics store — a *third* sqlite file
-            // at <app_data_dir>/usage.sqlite that backs the in-app
-            // Usage dashboard. Kept separate from user_config so
-            // write-heavy per-turn recording never contends with the
-            // tiny hot-path config reads, and deleting one file
-            // (reset stats) doesn't destroy the other. Opened twice:
-            // once for Tauri-managed state so `#[tauri::command]`
-            // extractors can borrow it, and once for the subscriber
-            // task that writes per-turn rows on
-            // `RuntimeEvent::TurnCompleted`. SQLite is happy with
-            // multiple handles to the same file — the Mutex around
-            // each handle's Connection keeps writes serialized within
-            // that handle, and sqlite's own file locking handles
-            // cross-handle concurrency. Failure is non-fatal: we log
-            // and register a no-op sentinel store so command
-            // invocations return an empty dashboard instead of
-            // panicking the setup chain.
-            let usage_writer: Option<UsageStore> = match UsageStore::open(&flowstate_root) {
-                Ok(store) => Some(store),
-                Err(e) => {
-                    tracing::error!(
-                        "failed to open usage store (writer), disabling analytics recording: {e}"
-                    );
-                    None
-                }
-            };
-            match UsageStore::open(&flowstate_root) {
-                Ok(reader) => {
-                    app.manage(reader);
-                }
-                Err(e) => {
-                    tracing::error!(
-                        "failed to open usage store (reader): {e}; dashboard will error"
-                    );
-                }
-            }
 
             let transport = Box::new(TauriTransport::new(app_handle));
 
@@ -3689,17 +3226,6 @@ pub fn run() {
                 // `runtime-core` never knows its host app's name.
                 config.app_name = "Flowstate".to_string();
 
-                // Shared handle every provider adapter reads at
-                // session-spawn time to discover the loopback HTTP
-                // base URL + bearer token for the `flowstate
-                // mcp-server` subprocesses they launch. Starts empty;
-                // `loopback_http::spawn` (further down) populates it
-                // once the listener binds. Adapters that see it as
-                // empty skip MCP orchestration wiring — graceful
-                // degradation to "Claude-SDK-only orchestration",
-                // which is the pre-refactor behaviour.
-                let ipc_handle = OrchestrationIpcHandle::new();
-
                 // Phase 5 — publisher for the DaemonClient channel.
                 // The DaemonClient held in Tauri state reads the
                 // receiver side; `loopback_http::spawn` below
@@ -3712,126 +3238,11 @@ pub fn run() {
                 // rather than a silent corruption.
                 let daemon_base_url = daemon_base_url_for_spawn.clone();
 
-                // Construct the provider adapters the app wants to
-                // expose. Adding or removing providers now lives in a
-                // single call site here — `daemon-core` stays
-                // provider-agnostic. Per-provider `default_enabled()`
-                // decides which are on out of the box.
-                //
-                // Adapters that want orchestration tooling take a
-                // clone of `ipc_handle` through their constructor.
-                // Adapters that don't (Claude SDK — registers
-                // in-process via `createSdkMcpServer`) keep the
-                // existing single-arg constructor. Threading is
-                // per-provider because each bridge wires its MCP
-                // subprocess differently (`SessionConfig.mcpServers`
-                // for Copilot SDK, `.mcp.json` for the CLIs,
-                // per-session `opencode.json` for opencode).
-                // Sleep-prevention controller (macOS + Windows):
-                // built here so we can register it as an extra
-                // `TurnLifecycleObserver` BEFORE the bootstrap call
-                // wires the runtime's observer chain. The controller
-                // is `TurnLifecycleObserver`-aware: on the 0→1 turn
-                // transition it arms the OS sleep hook (macOS:
-                // `caffeinate -d -t <timeout>`; Windows:
-                // `SetThreadExecutionState(ES_CONTINUOUS |
-                // ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)`), on
-                // 1→0 it releases it. Re-registers the same
-                // `Arc<CaffeinateController>` in two places (here as
-                // an observer, below as Tauri-managed state) so the
-                // settings UI can also drive `force_kill` / `status`
-                // through the Tauri command boundary.
-                //
-                // On macOS the controller spawns watcher tasks on
-                // the current tokio runtime (this Tauri spawn block
-                // IS running inside it). Windows has no watcher —
-                // the execution-state flag stays armed until we
-                // clear it. Either way, the controller reads the
-                // `system.caffeinate` setting from `UserConfigStore`
-                // on every transition so a toggle flip is picked up
-                // at the next turn boundary without any plumbing.
-                #[cfg(any(target_os = "macos", windows))]
-                let caffeinate_controller = {
-                    let ctrl = flowstate_app_layer::caffeinate::CaffeinateController::new(
-                        user_config_for_caffeinate,
-                        tokio::runtime::Handle::current(),
-                    );
-                    config.extra_turn_observers.push(
-                        ctrl.clone() as Arc<dyn zenui_runtime_core::TurnLifecycleObserver>,
-                    );
-                    ctrl
-                };
-
                 config.adapters = Vec::new();
 
                 let core = bootstrap_core_async(&config)
                     .await
                     .expect("daemon bootstrap failed");
-
-                // Wire the app-layer orchestration adapters now that
-                // the runtime exists. Metadata provider lets the
-                // orchestration dispatcher read sidebar titles;
-                // worktree provisioner lets agents spin up git
-                // worktrees via the `create_worktree` / `spawn_in_worktree`
-                // MCP tools. Both hold their own clones of the
-                // UserConfigStore + a Weak back-ref into RuntimeCore.
-                core.runtime_core.install_metadata_provider(Arc::new(
-                    AppMetadataProviderImpl::new(user_config_for_orch.clone()),
-                ));
-                core.runtime_core.install_worktree_provisioner(Arc::new(
-                    WorktreeProvisionerImpl::new(
-                        user_config_for_orch.clone(),
-                        Arc::downgrade(&core.runtime_core),
-                    ),
-                ));
-
-                // Usage analytics subscriber. Runs for the life of
-                // the daemon, filtering the RuntimeEvent broadcast
-                // for TurnCompleted events and writing one row per
-                // turn to the usage sqlite. Missing this task is
-                // never fatal — a broadcast lag skips some telemetry
-                // but never corrupts runtime state. We subscribe
-                // BEFORE the transport's serve() so no event is lost
-                // between bootstrap and the first client connect.
-                if let Some(writer) = usage_writer {
-                    let mut rx = core.runtime_core.subscribe();
-                    tauri::async_runtime::spawn(async move {
-                        loop {
-                            match rx.recv().await {
-                                Ok(RuntimeEvent::TurnCompleted { session, turn, .. }) => {
-                                    let event = UsageEvent::from_turn(&session, &turn);
-                                    if let Err(e) = writer.record_turn(&event) {
-                                        tracing::warn!("record turn usage failed: {e}");
-                                    }
-                                }
-                                // Persist the latest snapshot of every
-                                // rate-limit bucket so the chat-toolbar
-                                // chips render their last-known values
-                                // on next app boot. The Anthropic 5h /
-                                // weekly windows only arrive as a
-                                // side-effect of inference responses —
-                                // there's no API to poll — so without
-                                // this the chips stay blank until the
-                                // user sends a message after every
-                                // restart.
-                                Ok(RuntimeEvent::RateLimitUpdated { info }) => {
-                                    if let Err(e) = writer.upsert_rate_limit(&info) {
-                                        tracing::warn!(
-                                            "persist rate_limit_cache failed: {e}"
-                                        );
-                                    }
-                                }
-                                Ok(_) => {}
-                                Err(RecvError::Lagged(n)) => {
-                                    tracing::warn!(
-                                        "usage subscriber lagged by {n} events; continuing"
-                                    );
-                                }
-                                Err(RecvError::Closed) => break,
-                            }
-                        }
-                    });
-                }
 
                 let bound = transport.bind().expect("transport bind failed");
                 let observer: Arc<dyn ConnectionObserver> = core.lifecycle.clone();
@@ -3839,47 +3250,19 @@ pub fn run() {
                     .serve(core.runtime_core.clone(), observer.clone())
                     .expect("transport serve failed");
 
-                // Loopback HTTP transport, mounted alongside the
-                // Tauri transport. Both share the same
-                // `Arc<RuntimeCore>` so every route reflects the live
-                // runtime. The `flowstate mcp-server` subprocesses
-                // that provider adapters launch per-session read the
-                // handshake file this call writes to discover the
-                // port + auth token. Failure is non-fatal: the Tauri
-                // UI works without it, only cross-provider
-                // orchestration degrades (to "Claude SDK only" —
-                // which is the pre-refactor state).
+                // Loopback HTTP transport for the `flow` CLI and
+                // app-owned project/config endpoints.
                 // Bind return value ignored by design — `LoopbackHttp`
                 // owns the server's `TransportHandle`, and the whole
                 // struct lives for the duration of this spawned task
                 // (which itself lives for the life of the app). When
                 // the task returns, dropping `_loopback` aborts the
                 // HTTP accept loop cleanly.
-                // Phase 4 — open a dedicated UsageStore for the HTTP
-                // handlers. Each `UsageStore::open` allocates a
-                // fresh rusqlite `Connection`; SQLite handles the
-                // concurrency via WAL + per-connection locks, so
-                // this third handle sits alongside the writer (in
-                // the analytics subscriber above) and the reader
-                // (managed by Tauri's `app.manage`) without
-                // contention.
-                let usage_http: Option<Arc<flowstate_app_layer::usage::UsageStore>> =
-                    match flowstate_app_layer::usage::UsageStore::open(&flowstate_root) {
-                        Ok(s) => Some(Arc::new(s)),
-                        Err(e) => {
-                            tracing::warn!(
-                                "failed to open HTTP usage store: {e}; /api/usage/* will 503"
-                            );
-                            None
-                        }
-                    };
                 let _loopback = match loopback_http::spawn(
                     &flowstate_root,
                     core.runtime_core.clone(),
                     observer.clone(),
-                    ipc_handle.clone(),
                     user_config_for_orch.clone(),
-                    usage_http,
                     daemon_base_url.clone(),
                     open_project_tx.clone(),
                 ) {
@@ -3908,8 +3291,6 @@ pub fn run() {
                 ready_tx
                     .send(DaemonReadyPayload {
                         lifecycle: core.lifecycle.clone(),
-                        #[cfg(any(target_os = "macos", windows))]
-                        caffeinate: caffeinate_controller.clone(),
                     })
                     .expect("failed to signal ready");
 
@@ -4003,9 +3384,6 @@ pub fn run() {
                         app_handle_for_wire.manage(AppLifecycle {
                             lifecycle: lifecycle.clone(),
                         });
-                        #[cfg(any(target_os = "macos", windows))]
-                        app_handle_for_wire.manage(CaffeinateState(payload.caffeinate.clone()));
-
                         // SIGTERM / SIGINT handler.
                         //
                         // Why this exists: without it, SIGTERM (e.g.
@@ -4139,11 +3517,8 @@ pub fn run() {
         .invoke_handler({
             // `tauri::generate_handler!` is a proc macro that doesn't
             // process inline `#[cfg]` attributes on its arguments, so
-            // platform-conditional commands need to be added through
-            // a small helper macro that splices an extra-name list
-            // into the canonical handler list. The macOS-only
-            // caffeinate commands flow through this gate; every
-            // other command is unconditional.
+            // platform-conditional commands can be added through
+            // this helper macro without duplicating the canonical list.
             macro_rules! flowstate_invoke_handler {
                 ($($extra:ident),* $(,)?) => {
                     tauri::generate_handler![
@@ -4196,8 +3571,6 @@ pub fn run() {
                         set_window_always_on_top,
                         get_user_config,
                         set_user_config,
-                        get_user_mcp_servers,
-                        set_user_mcp_servers,
                         set_session_display,
                         get_session_display,
                         list_session_display,
@@ -4210,31 +3583,17 @@ pub fn run() {
                         get_project_worktree,
                         list_project_worktree,
                         delete_project_worktree,
-                        get_usage_summary,
-                        get_usage_timeseries,
-                        get_top_sessions,
-                        get_usage_by_agent,
-                        get_usage_by_agent_role,
-                        get_rate_limit_cache,
                         get_app_data_dir,
                         get_log_dir,
-                        get_cache_dir,
-                        clear_runtime_cache,
                         install_cli::install_cli,
                         install_cli::install_cli_status,
-                        mcp_setup_cmd::install_mcp,
-                        refresh_binary_search_paths,
-                        list_binary_search_paths,
                         quit_app,
                         get_text_replacements,
                         $($extra,)*
                     ]
                 };
             }
-            #[cfg(any(target_os = "macos", windows))]
-            { flowstate_invoke_handler!(caffeinate_status, caffeinate_kill, caffeinate_refresh) }
-            #[cfg(not(any(target_os = "macos", windows)))]
-            { flowstate_invoke_handler!() }
+            flowstate_invoke_handler!()
         })
         .on_window_event(|window, event| {
             // The handler is registered globally and fires for *every*

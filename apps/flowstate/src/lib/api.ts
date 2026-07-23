@@ -4,7 +4,6 @@ import type {
   CheckpointSettings,
   ClientMessage,
   ContextBreakdown,
-  RateLimitInfo,
   RewindOutcomeWire,
   ServerMessage,
 } from "./types";
@@ -664,58 +663,6 @@ export function clearUserConfigCache(): void {
   userConfigCache.clear();
 }
 
-// ─────────────────────────────────────────────────────────────────
-// macOS caffeinate — display-sleep prevention. Commands are only
-// registered on macOS by the Tauri shell, so callers must guard on
-// platform before invoking. The settings UI uses the shared
-// `platform()` import from `@tauri-apps/plugin-os` for that gate.
-// ─────────────────────────────────────────────────────────────────
-
-export interface CaffeinateStatus {
-  enabled: boolean;
-  running: boolean;
-  pid: number | null;
-}
-
-export function getCaffeinateStatus(): Promise<CaffeinateStatus> {
-  return invoke<CaffeinateStatus>("caffeinate_status");
-}
-
-/** Tell the controller to re-evaluate now (after a toggle write). */
-export function refreshCaffeinate(): Promise<void> {
-  return invoke<void>("caffeinate_refresh");
-}
-
-/** Force-kill the running caffeinate child. Setting stays enabled —
- *  caffeinate respawns on the next 0→1 turn transition. */
-export function killCaffeinate(): Promise<void> {
-  return invoke<void>("caffeinate_kill");
-}
-
-// ─────────────────────────────────────────────────────────────────
-// Binary search paths — user-configured "look here too" override
-// ─────────────────────────────────────────────────────────────────
-//
-// Wraps the `binaries.search_paths` user_config key. Storage is a
-// JSON-encoded array of strings; the Settings UI calls
-// `setUserConfig(...)` to persist and then `refreshBinarySearchPaths`
-// so the in-process resolver picks up the change without a daemon
-// restart.
-
-/** Tell the daemon to re-read `binaries.search_paths` from
- *  user_config and update the in-process resolver. Call right after
- *  writing the key via `setUserConfig`. */
-export function refreshBinarySearchPaths(): Promise<void> {
-  return invoke<void>("refresh_binary_search_paths");
-}
-
-/** Snapshot of the directories the resolver is currently consulting
- *  beyond PATH + the curated platform fallbacks. Useful for the
- *  Settings UI to confirm the daemon is seeing what was configured. */
-export function listBinarySearchPaths(): Promise<string[]> {
-  return invoke<string[]>("list_binary_search_paths");
-}
-
 // Per-session and per-project display metadata: titles, names,
 // previews, ordering. Persisted in the same `user_config.sqlite`
 // file as the kv store above, in dedicated tables. The agent SDK
@@ -943,18 +890,10 @@ export function getLogDir(): Promise<string> {
 // SDK `node_modules/` trees (~350 MB after first launch). Surfaced
 // so users can find / wipe the cache when troubleshooting a botched
 // first install.
-export function getCacheDir(): Promise<string> {
-  return invoke<string>("get_cache_dir");
-}
-
 // Recursively delete the runtime cache directory. Resolves with the
 // number of bytes freed (best-effort). Process-wide OnceLocks still
 // hold paths into the now-deleted dir, so the UI nudges the user to
 // relaunch. Resolves with 0 if the dir was already gone.
-export function clearRuntimeCache(): Promise<number> {
-  return invoke<number>("clear_runtime_cache");
-}
-
 // CLI installation. Copies/symlinks the bundled `flow` binary onto
 // the user's PATH so they can run `flow .` from any terminal.
 //
@@ -1028,250 +967,10 @@ export async function installCliStatus(): Promise<InstallCliStatus> {
   };
 }
 
-export interface McpSetupTarget {
-  provider: string;
-  path: string;
-  action: string;
-  detail: string | null;
-}
-
-export interface McpSetupReport {
-  baseUrl: string;
-  executable: string;
-  sessionId: string;
-  targets: McpSetupTarget[];
-}
-
-interface McpSetupTargetWire {
-  provider: string;
-  path: string;
-  action: string;
-  detail: string | null;
-}
-
-interface McpSetupReportWire {
-  base_url: string;
-  executable: string;
-  session_id: string;
-  targets: McpSetupTargetWire[];
-}
-
-/** Register Flowstate MCP in agent CLI configs (same as `flow mcp-setup`). */
-export async function runMcpSetup(): Promise<McpSetupReport> {
-  const wire = await invoke<McpSetupReportWire>("install_mcp");
-  return {
-    baseUrl: wire.base_url,
-    executable: wire.executable,
-    sessionId: wire.session_id,
-    targets: wire.targets.map((t) => ({
-      provider: t.provider,
-      path: t.path,
-      action: t.action,
-      detail: t.detail,
-    })),
-  };
-}
-
 // Re-run a single runtime-provisioning phase ("node" | "claude-sdk"
 // | "copilot-sdk"). Used by the Settings page Retry buttons.
 // Resolves on success; rejects with the error string from Rust on
 // failure (which is what the toast surfaces).
-export function retryProvisionPhase(phase: string): Promise<void> {
-  return invoke<void>("retry_provision_phase", { phase });
-}
-
-// Usage analytics — reads of the flowstate-app-owned
-// `<app_data_dir>/usage.sqlite`. Writes happen on the Rust side
-// via a subscriber task on `RuntimeEvent::TurnCompleted`; the
-// frontend only reads aggregates. The SDK's daemon database is
-// never touched by these queries — analytics are display-only
-// and live entirely in the app's store. See
-// `src-tauri/src/usage.rs` for schema and boundary rationale.
-
-// Mirrors `flowstate_app_layer::usage::UsageRange` (serde
-// snake_case, externally-tagged enum). Presets are bare strings;
-// the custom variant carries `from`/`to` as `YYYY-MM-DD` UTC day
-// strings — the dashboard's date input only resolves to whole
-// days, and the SQL filter is `>= from AND <= to` on day strings,
-// so the user's selected range fully covers from the start of `from`
-// (00:00:00) through the end of `to` (23:59:59) without ever sending
-// a time-of-day value over the wire.
-export type UsageRange =
-  | "last7_days"
-  | "last30_days"
-  | "last90_days"
-  | "last120_days"
-  | "last180_days"
-  | "all_time"
-  | { custom: { from: string; to: string } };
-
-export function isCustomRange(
-  r: UsageRange,
-): r is { custom: { from: string; to: string } } {
-  return typeof r === "object" && r !== null && "custom" in r;
-}
-
-export function customRange(from: string, to: string): UsageRange {
-  return { custom: { from, to } };
-}
-
-export type UsageGroupBy = "by_provider" | "by_model";
-
-export type UsageBucket = "daily";
-
-export interface UsageTotals {
-  turnCount: number;
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheWriteTokens: number;
-  totalCostUsd: number;
-  costHasUnknowns: boolean;
-  totalDurationMs: number;
-  distinctSessions: number;
-  distinctModels: number;
-}
-
-export interface UsageGroupRow {
-  key: string;
-  label: string;
-  turnCount: number;
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheWriteTokens: number;
-  totalCostUsd: number;
-  costHasUnknowns: boolean;
-  totalDurationMs: number;
-}
-
-export interface UsageSummaryPayload {
-  range: UsageRange;
-  totals: UsageTotals;
-  byProvider: UsageGroupRow[];
-  groups: UsageGroupRow[];
-  generatedAt: string;
-  /**
-   * Date the per-token rate table used for per-agent cost
-   * allocation was last verified against anthropic.com/pricing.
-   * Always equals the Rust `PRICING_TABLE_DATE` constant — carried
-   * in the payload so the dashboard footer can render
-   * "Pricing data verified <date>" without the frontend ever
-   * holding a stale copy of the date.
-   */
-  pricingTableDate: string;
-}
-
-export interface UsageTimeseriesPoint {
-  bucketStart: string;
-  totals: UsageTotals;
-}
-
-export interface UsageSeries {
-  key: string;
-  label: string;
-  points: UsageTimeseriesPoint[];
-}
-
-export interface UsageTimeseriesPayload {
-  range: UsageRange;
-  bucket: UsageBucket;
-  points: UsageTimeseriesPoint[];
-  series: UsageSeries[];
-  generatedAt: string;
-}
-
-export interface TopSessionRow {
-  sessionId: string;
-  provider: string;
-  providerLabel: string;
-  model: string | null;
-  projectId: string | null;
-  turnCount: number;
-  totalCostUsd: number;
-  costHasUnknowns: boolean;
-  lastActivityAt: string;
-}
-
-export function getUsageSummary(
-  range: UsageRange,
-  groupBy: UsageGroupBy = "by_provider",
-): Promise<UsageSummaryPayload> {
-  return invoke<UsageSummaryPayload>("get_usage_summary", { range, groupBy });
-}
-
-export function getUsageTimeseries(
-  range: UsageRange,
-  bucket: UsageBucket = "daily",
-  splitBy?: UsageGroupBy,
-): Promise<UsageTimeseriesPayload> {
-  return invoke<UsageTimeseriesPayload>("get_usage_timeseries", {
-    range,
-    bucket,
-    splitBy: splitBy ?? null,
-  });
-}
-
-export function getTopSessions(
-  range: UsageRange,
-  limit: number = 10,
-): Promise<TopSessionRow[]> {
-  return invoke<TopSessionRow[]>("get_top_sessions", { range, limit });
-}
-
-// Per-agent dashboard breakdown. One row per agent role over the
-// range: the synthetic "main" key for the parent agent plus one row
-// per subagent type ("Explore", "general-purpose", …). Cost is
-// allocated proportionally at insert time (see
-// `insert_agent_rows` in `src-tauri/src/usage.rs`), so totals sum
-// back to the turn-level cost without double-counting.
-export interface UsageAgentGroupRow {
-  key: string;
-  label: string;
-  turnCount: number;
-  invocationCount: number;
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheWriteTokens: number;
-  totalCostUsd: number;
-  costHasUnknowns: boolean;
-}
-
-export interface UsageAgentPayload {
-  range: UsageRange;
-  groups: UsageAgentGroupRow[];
-  generatedAt: string;
-}
-
-export function getUsageByAgent(
-  range: UsageRange,
-): Promise<UsageAgentPayload> {
-  return invoke<UsageAgentPayload>("get_usage_by_agent", { range });
-}
-
-// Two-row Main-vs-Subagents rollup. Shares the `UsageAgentPayload`
-// shape with `getUsageByAgent` — `groups` is just always capped at
-// two rows (`key = "main"` / `key = "subagent"`), missing when that
-// bucket had no activity in the range.
-export function getUsageByAgentRole(
-  range: UsageRange,
-): Promise<UsageAgentPayload> {
-  return invoke<UsageAgentPayload>("get_usage_by_agent_role", { range });
-}
-
-// Last-seen snapshot of every rate-limit bucket the providers have
-// reported, persisted in `usage.sqlite`. Called once on app boot so
-// the chat-toolbar's 5h / Wk chips render last-known values
-// immediately instead of staying blank until the user sends their
-// first message — the Anthropic plan limits only arrive as a side-
-// effect of inference responses, so without this rehydration the
-// chips look broken on every relaunch. Live `rate_limit_updated`
-// runtime events overwrite individual buckets via the existing
-// reducer arm in app-store.
-export function getRateLimitCache(): Promise<RateLimitInfo[]> {
-  return invoke<RateLimitInfo[]>("get_rate_limit_cache");
-}
 
 // Read a single project file as a UTF-8 string. Rejects on:
 //   * file outside the project root (canonicalisation escape)

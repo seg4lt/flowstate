@@ -5,7 +5,6 @@ import {
   deleteProjectWorktree,
   deleteSessionDisplay,
   getProjectWorktree,
-  getRateLimitCache,
   getSessionDisplay,
   listProjectDisplay,
   listProjectWorktree,
@@ -39,11 +38,12 @@ import type {
 } from "@/lib/types";
 import {
   ALL_PROVIDER_KINDS,
-  DEFAULT_PROVIDER,
   readAllProviderEnabled,
-  readDefaultModel,
-  readDefaultProvider,
 } from "@/lib/defaults-settings";
+import {
+  OPEN_PROJECT_TERMINAL_EVENT,
+  type OpenProjectTerminalDetail,
+} from "@/lib/open-terminal-thread";
 import { deriveAutoTitle } from "@/lib/auto-title";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -64,20 +64,6 @@ export interface PendingPermission {
 export interface PendingQuestion {
   requestId: string;
   questions: UserInputQuestion[];
-}
-
-/** One failed runtime-provisioning phase, mirrored from the Rust
- *  `flowstate_app_layer::provision::ProvisionFailure` payload. Lives
- *  in app state so the sidebar Settings icon can render a red dot
- *  and the Settings page can render per-phase Retry banners after
- *  the splash dismisses (or on a warm reload that missed the live
- *  events). */
-export interface ProvisionFailure {
-  /** Wire-format phase id: "node" | "claude-sdk" | "copilot-sdk". */
-  phase: string;
-  /** Full multi-line anyhow error string. UI typically shows the
-   *  first line and exposes the rest behind a disclosure. */
-  error: string;
 }
 
 interface AppState {
@@ -171,13 +157,6 @@ interface AppState {
    *  (b) on refocus we clear the active thread from doneSessionIds
    *  because the user is now watching it. */
   isWindowFocused: boolean;
-  /** Snapshot of runtime-provisioning failures (Node download, SDK
-   *  bridge npm install). Seeded on mount via `get_provision_failures`
-   *  to cover the warm-reload case where the live `provision` events
-   *  fired before AppProvider mounted; updated live via the same
-   *  `provision` Tauri event the splash screen listens to. Empty in
-   *  the happy path. */
-  provisionFailures: ProvisionFailure[];
   /** Status of the daemon `connect` IPC handshake. Drives the splash
    *  screen's "couldn't reach daemon" copy. Default `"connecting"`;
    *  flips to `"connected"` once `connectStream` resolves a successful
@@ -255,31 +234,11 @@ type AppAction =
       sessionId: string;
       mode: PermissionMode;
     }
-  /** Replace the entire provisioning-failures list — used to seed
-   *  state from `invoke("get_provision_failures")` on mount. */
-  | { type: "set_provision_failures"; failures: ProvisionFailure[] }
-  /** Add a new provisioning failure (or replace one for the same
-   *  phase). Driven by `provision` events with `kind === "failed"`. */
-  | { type: "upsert_provision_failure"; failure: ProvisionFailure }
-  /** Remove a provisioning failure for a given phase. Driven by
-   *  `provision` events with `kind === "completed"` (so a successful
-   *  retry clears the banner without an extra round-trip) and by the
-   *  `retry_provision_phase` command on success. */
-  | { type: "clear_provision_failure"; phase: string }
   /** Daemon `connect` IPC handshake transition. Dispatched by the
    *  `connectStream` lifecycle callbacks in AppProvider. The splash
    *  reads this to decide between "Finishing up…" and the
    *  "couldn't reach daemon" error card. */
-  | { type: "set_daemon_connect_status"; status: "connecting" | "connected" | "failed" }
-  /** Bulk-seed `state.rateLimits` from the persisted snapshot in
-   *  `usage.sqlite` (via `getRateLimitCache`). Dispatched once on
-   *  app boot in the welcome handler so the chat-toolbar's 5h /
-   *  weekly chips render their last-known values immediately
-   *  instead of staying blank until the user sends their first
-   *  message. Live `rate_limit_updated` runtime events overwrite
-   *  individual buckets via the existing reducer arm — this seed
-   *  is just the initial paint. */
-  | { type: "seed_rate_limits"; rateLimits: RateLimitInfo[] };
+  | { type: "set_daemon_connect_status"; status: "connecting" | "connected" | "failed" };
 
 /** Recompute whether a session still has any pending input after a
  *  consume action. If both the permissions queue and the question
@@ -380,34 +339,6 @@ function appReducer(state: AppState, action: AppAction): AppState {
       const permissionModeBySession = new Map(state.permissionModeBySession);
       permissionModeBySession.set(action.sessionId, action.mode);
       return { ...state, permissionModeBySession };
-    }
-    case "seed_rate_limits": {
-      // Boot-time merge: don't blow away a live `rate_limit_updated`
-      // event that beat the seed home (rare, but possible if the
-      // daemon's first turn finishes before the welcome handler's
-      // `getRateLimitCache()` round-trip resolves). The live value
-      // is fresher than the cached one by definition, so existing
-      // bucket entries win over the seed.
-      if (action.rateLimits.length === 0) return state;
-      // Drop cached buckets whose `resetsAt` has already passed —
-      // those rows reflect a window that's since refilled on
-      // Anthropic's side, but the SDK only re-reports a bucket as a
-      // side-effect of an inference response. Re-seeding them would
-      // resurrect a stale 100% / "resets now" entry on every boot
-      // (e.g. an old `seven_day` row from before Anthropic's bucket
-      // rename to `weekly`). A 60s grace window absorbs clock skew.
-      // Buckets without a `resetsAt` are hard caps and survive.
-      const cutoff = Date.now() - 60_000;
-      const merged: Record<string, RateLimitInfo> = {};
-      for (const info of action.rateLimits) {
-        if (info.resetsAt != null && info.resetsAt <= cutoff) continue;
-        merged[info.bucket] = info;
-      }
-      // Live entries (already in state.rateLimits) override the seed.
-      for (const [bucket, info] of Object.entries(state.rateLimits)) {
-        merged[bucket] = info;
-      }
-      return { ...state, rateLimits: merged };
     }
     case "consume_pending_permission": {
       const list = state.pendingPermissionsBySession.get(action.sessionId);
@@ -526,25 +457,6 @@ function appReducer(state: AppState, action: AppAction): AppState {
         projectWorktrees.set(action.projectId, action.record);
       }
       return { ...state, projectWorktrees };
-    }
-    case "set_provision_failures": {
-      return { ...state, provisionFailures: action.failures };
-    }
-    case "upsert_provision_failure": {
-      const others = state.provisionFailures.filter(
-        (f) => f.phase !== action.failure.phase,
-      );
-      return { ...state, provisionFailures: [...others, action.failure] };
-    }
-    case "clear_provision_failure": {
-      const next = state.provisionFailures.filter(
-        (f) => f.phase !== action.phase,
-      );
-      // Avoid producing a new array (and triggering subscribers) if
-      // the phase wasn't tracked — `completed` events fire on every
-      // successful phase, including the warm-cache happy path.
-      if (next.length === state.provisionFailures.length) return state;
-      return { ...state, provisionFailures: next };
     }
     case "set_daemon_connect_status": {
       if (state.daemonConnectStatus === action.status) return state;
@@ -1320,7 +1232,6 @@ const initialState: AppState = {
   // focus change, so initialising false would incorrectly treat the
   // first turn as "user isn't watching" until they alt-tabbed.
   isWindowFocused: true,
-  provisionFailures: [],
   daemonConnectStatus: "connecting",
   welcomeReceived: false,
   displayHydrated: false,
@@ -1401,10 +1312,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = React.useReducer(appReducer, initialState);
   const dispatchRef = React.useRef(dispatch);
   dispatchRef.current = dispatch;
-  // Router instance for the CLI bridge below — when `flow .` arrives
-  // we navigate to the freshly-spawned thread. Stored in a ref
-  // because the listener lives inside an effect and `useNavigate`'s
-  // identity isn't guaranteed stable across renders.
+  // Router instance used by the rest of the app-store navigation flows.
   const navigate = useNavigate();
   const navigateRef = React.useRef(navigate);
   navigateRef.current = navigate;
@@ -1596,27 +1504,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           .catch((err) => {
             console.debug(
               "[app-store] readAllProviderEnabled failed during welcome sync",
-              err,
-            );
-          });
-        // Hydrate the chat-toolbar's 5h / weekly limit chips with
-        // the last-known values from `usage.sqlite`. Anthropic's
-        // plan limits only land as a side-effect of inference
-        // responses, so without this seed the chips stay blank
-        // until the user sends their first message of the session.
-        // Failure is non-fatal: the store falls back to the live
-        // event path (chips appear after the first turn).
-        getRateLimitCache()
-          .then((rateLimits) => {
-            if (rateLimits.length === 0) return;
-            dispatchRef.current({
-              type: "seed_rate_limits",
-              rateLimits,
-            });
-          })
-          .catch((err) => {
-            console.debug(
-              "[app-store] getRateLimitCache failed during welcome sync",
               err,
             );
           });
@@ -2132,11 +2019,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   //   2. Find the project by path (canonical comparison via
   //      `pendingKey`); create it via the existing `createProject`
   //      flow if missing.
-  //   3. Read the user's saved default provider / per-provider model
-  //      and send `start_session` over the existing `sendMessage`
-  //      transport.
-  //   4. Navigate to `/chat/$sessionId` so the user lands directly
-  //      on the new thread.
+  //   3. Ask the terminal layer to open the project's configured
+  //      default quick command (or a plain shell when none is set).
   //
   // Errors at any step log to the console and abort that one path —
   // a failure on path A doesn't block path B if the user fired two
@@ -2184,40 +2068,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      // Resolve the user's saved defaults. Falls back to the same
-      // hardcoded defaults the sidebar provider dropdown uses
-      // (DEFAULT_PROVIDER = "claude", and provider catalog's first
-      // model when no per-provider override is set).
-      const provider = (await readDefaultProvider()) ?? DEFAULT_PROVIDER;
-      const savedModel = await readDefaultModel(provider);
-      const catalogFirst = stateRef.current.providers.find(
-        (p) => p.kind === provider,
-      )?.models[0]?.value;
-      const model = savedModel ?? catalogFirst;
-
-      let res: ServerMessage | null;
-      try {
-        res = await send({
-          type: "start_session",
-          provider,
-          model,
-          project_id: projectId,
-        });
-      } catch (err) {
-        console.error("[app-store] open-project: start_session failed", err);
-        return;
-      }
-      if (res && res.type === "session_created") {
-        navigateRef.current({
-          to: "/chat/$sessionId",
-          params: { sessionId: res.session.sessionId },
-        });
-      } else {
-        console.warn(
-          "[app-store] open-project: unexpected start_session response",
-          res,
-        );
-      }
+      const basename =
+        path.split(/[\\/]/).filter((s) => s.length > 0).pop() ?? path;
+      const detail: OpenProjectTerminalDetail = {
+        projectKey: projectId,
+        cwd: path,
+        title: stateRef.current.projectDisplay.get(projectId)?.name ?? basename,
+      };
+      window.dispatchEvent(
+        new CustomEvent(OPEN_PROJECT_TERMINAL_EVENT, { detail }),
+      );
     }
 
     async function drain() {
@@ -2254,11 +2114,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       cancelled = true;
       if (unlisten) unlisten();
     };
-    // `createProject` and `send` are useCallback'd with empty deps
-    // and stable for the life of the component — included so the
-    // listener body always sees the freshest closure even if a
-    // future refactor adds deps to them.
-  }, [createProject, send]);
+  }, [createProject]);
 
   const updateSessionPreview = React.useCallback(
     async (sessionId: string, preview: string) => {
@@ -2404,15 +2260,6 @@ export function useApp() {
   const ctx = React.useContext(AppContext);
   if (!ctx) throw new Error("useApp must be used within AppProvider");
   return ctx;
-}
-
-/** Snapshot of runtime-provisioning failures (Node.js download,
- *  provider-SDK npm installs). Empty in the happy path. Consumers
- *  use it for the sidebar Settings red dot and the Settings-page
- *  Retry banners. */
-export function useProvisionFailures(): ProvisionFailure[] {
-  const { state } = useApp();
-  return state.provisionFailures;
 }
 
 /** Status of the daemon `connect` IPC handshake. The splash uses

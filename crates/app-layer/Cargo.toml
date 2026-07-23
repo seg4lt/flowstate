@@ -4,41 +4,15 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
-# Flowstate app-owned state that neither the core runtime SDK nor the
-# provider adapters should care about: user-facing config, usage
-# analytics, the concrete implementations of the runtime's
-# `AppMetadataProvider` / `WorktreeProvisioner` traits, and the
-# startup provisioning helper that extracts / downloads bundled
-# runtimes before the Tauri shell bootstraps the daemon code.
-#
-# Keeps Tauri out of the dependency graph of anything that isn't
-# strictly UI. Projects embedding flowstate's runtime headless (tests,
-# CLIs) can depend on this crate without pulling the entire Tauri
-# stack.
-#
-# The actual per-user databases (user_config.sqlite, usage.sqlite)
-# live alongside the runtime's own SQLite under the Tauri-resolved
-# app_data_dir. Callers inject the dir; this crate never resolves it.
+# Flowstate-owned project display, worktree, and user configuration.
 
 [lib]
 path = "src/lib.rs"
 
 [dependencies]
-# SDK surface for the orchestration adapter impls (ProjectMetadata,
-# WorktreeSpec, trait definitions). Same crate the runtime uses, so
-# the conversion here is zero-cost and type-checked.
-zenui-provider-api = { path = "../core/provider-api" }
-zenui-runtime-core = { path = "../core/runtime-core" }
-
-# Serde for the analytics / config wire shapes. Tauri commands and
-# HTTP handlers both serialize these; owning them here keeps the
-# schemas in one place.
 serde.workspace = true
 serde_json.workspace = true
 
-# Usage analytics needs timezone-aware timestamps for the bucketed
-# timeseries. Default features are fine — we use the `clock` feature
-# for `Utc::now()` and the `serde` integration for wire types.
 chrono = { workspace = true }
 
 # SQLite. Bundled feature builds libsqlite3 in-tree so we don't
@@ -49,13 +23,6 @@ chrono = { workspace = true }
 # versions, and it's easier to just pin.
 rusqlite = { version = "0.37", features = ["bundled"] }
 
-# The orchestration-adapter impls are `async_trait`-decorated so they
-# can satisfy the runtime's `WorktreeProvisioner` trait.
-async-trait.workspace = true
-
-# The orchestration adapters offload blocking SQLite / `git worktree
-# add` work onto `tokio::task::spawn_blocking` so the async runtime
-# stays responsive even when rusqlite contends or git is slow.
 tokio = { workspace = true }
 
 # HTTP surface for the loopback REST handlers — same functions the
@@ -63,24 +30,6 @@ tokio = { workspace = true }
 # on `HttpTransport::with_extra_router` so both surfaces share the
 # same ephemeral loopback port.
 axum = { workspace = true }
-
-# Error handling for the orchestration adapter impls.
-anyhow.workspace = true
-
-# Used by `tracing::info!` markers in provision telemetry + the
-# orchestration adapters. The subscriber itself is initialised by
-# the Tauri shell; this crate only emits.
-tracing.workspace = true
-
-# `SetThreadExecutionState` is the Windows analogue of macOS's
-# `caffeinate` for the sleep-prevention controller in
-# `caffeinate.rs`. Lives under `Win32_System_Power`; uses
-# `Win32_Foundation` for the EXECUTION_STATE return type.
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = [
-    "Win32_Foundation",
-    "Win32_System_Power",
-] }
 
 [dev-dependencies]
 # In-memory SQLite for unit tests (no temp files on disk).

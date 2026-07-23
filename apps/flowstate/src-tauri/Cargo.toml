@@ -82,19 +82,12 @@ zenui-runtime-core = { path = "../../../crates/core/runtime-core" }
 # Argv dispatch in `src/main.rs` picks this path before Tauri's
 # builder runs, so one binary covers both the UI and the per-session
 # MCP subprocess that opencode / Copilot SDK / the CLIs spawn.
-flowstate-mcp-server = { path = "../../../crates/core/mcp-server" }
 
 # Async + error handling
 anyhow = "1"
-async-trait = "0.1"
 tokio = { version = "1", features = ["sync"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-
-# Integrated terminal — PTY allocation and process spawn. Powers the
-# Cmd+J dock. Cross-platform (UNIX openpty, Windows ConPTY) via
-# wezterm's battle-tested abstraction.
-portable-pty = "0.9"
 
 # Flowstate-app-owned key/value store for user-tunable settings
 # (highlighter pool size, future tweaks). Lives in its own SQLite
@@ -147,15 +140,6 @@ notify = "8.2.0"
 # Synchronous API; we wrap calls in `tokio::task::spawn_blocking` so a
 # big directory doesn't block the runtime.
 trash = "5"
-
-# Process enumeration for the startup orphan scan (see
-# `src/orphan_scan.rs`). The scan walks every running process at
-# startup and SIGTERMs any `opencode serve` / `flowstate mcp-server`
-# whose parent is PID 1 — these are leftovers from a prior flowstate
-# that was SIGKILL'd (common during `tauri dev` hot-reload). Default
-# features off keeps the binary size hit minimal; we only need
-# process enumeration, not CPU/memory/disk stats.
-sysinfo = { version = "0.32", default-features = false, features = ["system"] }
 
 # HTTP client for Phase 5 — the DaemonClient proxies Tauri commands
 # over the loopback HTTP surface (phase 6 flips the base URL from

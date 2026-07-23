@@ -31,6 +31,7 @@ pub struct SpontaneousTurnEvent {
 /// whatever concrete lease type it wants (an `Arc<LeaseTracker>`
 /// decrement guard, a per-request ticket, etc.) without leaking that
 /// type into the trait signature.
+#[allow(dead_code)]
 pub struct SharedBridgeGuard(Box<dyn std::any::Any + Send + Sync>);
 
 impl SharedBridgeGuard {

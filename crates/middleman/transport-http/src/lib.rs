@@ -31,8 +31,7 @@ use tokio::sync::{broadcast, oneshot};
 use tokio::task::JoinHandle;
 use tracing::{error, warn};
 use zenui_provider_api::{
-    AppSnapshot, BootstrapPayload, ClientMessage, HealthPayload, RuntimeCall, RuntimeCallError,
-    RuntimeCallOrigin, RuntimeCallResult, ServerMessage, ToolCatalogEntry, capability_tools_wire,
+    AppSnapshot, BootstrapPayload, ClientMessage, HealthPayload, ServerMessage,
 };
 use zenui_runtime_core::transport::{Bound, Transport, TransportAddressInfo, TransportHandle};
 use zenui_runtime_core::{ConnectionObserver, RuntimeCore};
@@ -55,9 +54,8 @@ use zenui_runtime_core::{ConnectionObserver, RuntimeCore};
 pub struct HttpTransport {
     bind_addr: SocketAddr,
     /// Extra axum Router merged into the main router just before
-    /// `serve()` returns. Used by Phase 4 to attach the flowstate-
-    /// app-layer HTTP handlers (user_config / usage / …) under the
-    /// same loopback port that serves `/api/orchestration/*`. Kept
+    /// `serve()` returns. Flowstate uses it for app-owned project,
+    /// worktree, and user-config handlers. Kept
     /// `Router<()>` so it doesn't leak app-layer state types into
     /// the transport crate — callers `.with_state(...)` on their
     /// inner routes before handing the Router here.
@@ -74,9 +72,8 @@ impl HttpTransport {
 
     /// Builder-style chain: merge an additional axum Router into the
     /// main transport router. Added Phase 4; used by the flowstate
-    /// Tauri app to expose app-layer REST handlers alongside the
-    /// orchestration surface without adding those app-specific
-    /// routes into this transport crate.
+    /// Tauri app to expose app-layer REST handlers without adding
+    /// those app-specific routes to this transport crate.
     pub fn with_extra_router(mut self, router: Router<()>) -> Self {
         self.extra_router = Some(router);
         self
@@ -159,23 +156,6 @@ impl Bound for HttpBound {
                 .route("/api/snapshot", get(snapshot_handler))
                 .route("/api/status", get(status_handler))
                 .route("/api/shutdown", post(shutdown_handler))
-                // Cross-provider orchestration entry point consumed by
-                // the `flowstate mcp-server` subprocess. Agents running
-                // under opencode, Copilot SDK, or any CLI that accepts
-                // an MCP stdio subprocess invoke flowstate's
-                // spawn/send/read tools through a local MCP server that
-                // POSTs `RuntimeCall`s here and returns the runtime's
-                // result verbatim. Single source of truth for the tool
-                // catalog lives in
-                // `zenui_provider_api::capabilities::capability_tools_wire`.
-                .route(
-                    "/api/orchestration/catalog",
-                    get(orchestration_catalog_handler),
-                )
-                .route(
-                    "/api/orchestration/dispatch",
-                    post(orchestration_dispatch_handler),
-                )
                 // Phase 5.5.7 — webview replay route. A just-reconnected
                 // UI passes its last-seen seq as `?since=N`; we return
                 // every buffered event with seq > N for that session.
@@ -286,8 +266,8 @@ struct ApiState {
 }
 
 /// GET /api/version — stable handshake payload consumed by daemon
-/// clients (the flowstate Tauri proxy, the MCP subprocess) to detect
-/// mismatched shell ↔ daemon versions after an auto-update. Always
+/// clients to detect mismatched shell ↔ daemon versions after an
+/// auto-update. Always
 /// reachable; no auth on the loopback transport.
 ///
 /// `schema_version` bumps only on breaking changes to the HTTP/WS
@@ -303,9 +283,8 @@ struct VersionPayload {
 
 async fn version_handler() -> Json<VersionPayload> {
     Json(VersionPayload {
-        // Pulled from the single source of truth in `provider-api`
-        // so shell + daemon + mcp-server can't drift. Bump the
-        // constant there, not here.
+        // Pulled from the shared protocol crate so shell and daemon
+        // cannot drift. Bump the constant there, not here.
         schema_version: zenui_provider_api::SCHEMA_VERSION,
         // `option_env!` returns `Option<&'static str>` — so default
         // to "dev" for local builds that don't set the env var.
@@ -342,110 +321,6 @@ async fn status_handler(State(state): State<ApiState>) -> Response {
     match state.observer.status() {
         Some(status) => Json(status).into_response(),
         None => StatusCode::NOT_IMPLEMENTED.into_response(),
-    }
-}
-
-/// Request body for `POST /api/orchestration/dispatch`. The caller —
-/// currently only the `flowstate-mcp-server` binary — supplies the
-/// originating session id (passed in via env var when the provider
-/// adapter spawned the MCP server subprocess) plus the `RuntimeCall`
-/// shape the agent wants to execute. `origin_turn_id` is optional:
-/// external callers without a real turn context should omit it so
-/// the server synthesizes a per-call id, which means orchestration
-/// budget is scoped per call rather than per turn.
-///
-/// **Do not** rename these fields to `session_id` / `turn_id`.
-/// `RuntimeCall` variants (`Send`, `Poll`, `SendAndAwait`, etc.) have
-/// their own `session_id` that targets a *different* session — the
-/// peer to message or poll. With `#[serde(flatten)]`, a naming
-/// collision made the outer field swallow the JSON `session_id`
-/// before the inner variant could see it, producing a cryptic
-/// `missing field "session_id"` deserialization error on every poll
-/// / send / send_and_await call. The `origin_*` prefix keeps the two
-/// axes distinct on the wire.
-#[derive(Debug, Deserialize)]
-pub struct OrchestrationDispatchRequest {
-    pub origin_session_id: String,
-    #[serde(default)]
-    pub origin_turn_id: Option<String>,
-    #[serde(flatten)]
-    pub call: RuntimeCall,
-}
-
-/// Response body for `POST /api/orchestration/dispatch`. Exactly one
-/// of `result` / `error` is populated — same contract as the bridge
-/// RPC's `runtime_call_response` so the MCP server can relay both
-/// shapes to its MCP client without reshaping.
-#[derive(Debug, Serialize)]
-pub struct OrchestrationDispatchResponse {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub result: Option<RuntimeCallResult>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<RuntimeCallError>,
-}
-
-/// GET /api/orchestration/catalog — serves the cross-provider tool
-/// catalog. The `flowstate-mcp-server` binary fetches this once at
-/// startup and replays it to its MCP client on `tools/list`. Returning
-/// the same wire shape the Claude SDK bridge consumes (see
-/// `BridgeRequest::LoadToolCatalog` in `provider-claude-sdk/src/wire.rs`)
-/// means every provider's flowstate tools stay in lock-step — adding a
-/// variant to `ProviderKind` or a new orchestration tool in
-/// `capabilities.rs` shows up on every client after a rebuild, with no
-/// per-provider edits.
-async fn orchestration_catalog_handler() -> Json<Vec<ToolCatalogEntry>> {
-    Json(capability_tools_wire())
-}
-
-/// POST /api/orchestration/dispatch — executes a `RuntimeCall` on
-/// behalf of an out-of-process MCP server. Body:
-/// `{ "session_id": "...", "turn_id": "...", "kind": "spawn", ... }`
-/// (the `kind` + call-specific fields flatten from `RuntimeCall`).
-/// 200 + `{ result }` on success, 200 + `{ error }` on a dispatcher
-/// error (cycle, budget, timeout, …). Non-200 is reserved for
-/// transport-level failures.
-async fn orchestration_dispatch_handler(
-    State(state): State<ApiState>,
-    Json(body): Json<OrchestrationDispatchRequest>,
-) -> Json<OrchestrationDispatchResponse> {
-    let origin = RuntimeCallOrigin {
-        session_id: body.origin_session_id,
-        // Synthesize a per-call turn id when the external caller
-        // doesn't have one. Budgets key off `turn_id`, so this gives
-        // each external call its own fresh budget — equivalent to the
-        // in-process "one tool call per turn" bound when the call
-        // isn't riding on a real agent turn.
-        turn_id: body
-            .origin_turn_id
-            .unwrap_or_else(|| format!("ext-{}", uuid::Uuid::new_v4())),
-    };
-    // Hold a shared-bridge lease for the duration of the dispatch
-    // when the origin matches a provider's bridge sentinel (e.g.
-    // opencode's `"opencode-shared"`). Without this, the provider's
-    // idle watcher could fire between two SSE events and kill the
-    // bridge out from under a pending MCP tool call — the call's
-    // response would never reach the agent. `None` is fine: either
-    // the origin is a real flowstate session id (no bridge involved)
-    // or the bridge failed to come up (in which case the caller is
-    // a subprocess being torn down anyway).
-    let _bridge_lease = state
-        .runtime
-        .acquire_shared_bridge_lease(&origin.session_id)
-        .await;
-    match state
-        .runtime
-        .clone()
-        .dispatch_runtime_call_external(origin, body.call)
-        .await
-    {
-        Ok(result) => Json(OrchestrationDispatchResponse {
-            result: Some(result),
-            error: None,
-        }),
-        Err(error) => Json(OrchestrationDispatchResponse {
-            result: None,
-            error: Some(error),
-        }),
     }
 }
 

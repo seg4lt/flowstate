@@ -20,8 +20,6 @@ const CONFIG_KEY_MODEL_PREFIX = "defaults.model.";
 const CONFIG_KEY_PROVIDER_ENABLED_PREFIX = "provider.enabled.";
 const CONFIG_KEY_DEFAULT_PROVIDER = "defaults.provider";
 const CONFIG_KEY_STRICT_PLAN_MODE = "defaults.strict_plan_mode";
-const CONFIG_KEY_CAFFEINATE = "system.caffeinate";
-const CONFIG_KEY_BINARY_SEARCH_PATHS = "binaries.search_paths";
 const CONFIG_KEY_IDLE_TIMEOUT_MINS = "provider.idle_timeout_mins";
 const CONFIG_KEY_CUSTOM_EDITOR_COMMANDS = "editor.custom_commands";
 const CONFIG_KEY_NEW_THREAD_OPENS_TERMINAL = "defaults.new_thread_opens_terminal";
@@ -217,72 +215,6 @@ export async function readStrictPlanMode(): Promise<boolean> {
 export async function writeStrictPlanMode(enabled: boolean): Promise<void> {
   try {
     await setUserConfig(CONFIG_KEY_STRICT_PLAN_MODE, String(enabled));
-  } catch {
-    /* storage may be unavailable */
-  }
-}
-
-// --- Caffeinate (macOS only) ---
-
-/**
- * When `true` on macOS, the Tauri shell's `CaffeinateController`
- * spawns `caffeinate -d -t <safety>` while any agent turn is in
- * flight, preventing the display from sleeping (and the user from
- * being auto-logged out) during long turns. The actual spawn
- * coordination lives in Rust — this toggle just records intent.
- *
- * No-op on non-macOS: the controller is gated `#[cfg(target_os =
- * "macos")]` and the `caffeinate_*` Tauri commands aren't
- * registered, so the settings UI hides this row entirely on other
- * platforms.
- */
-export async function readCaffeinate(): Promise<boolean> {
-  try {
-    const raw = await getUserConfig(CONFIG_KEY_CAFFEINATE);
-    return raw === "true";
-  } catch {
-    return false;
-  }
-}
-
-export async function writeCaffeinate(enabled: boolean): Promise<void> {
-  try {
-    await setUserConfig(CONFIG_KEY_CAFFEINATE, String(enabled));
-  } catch {
-    /* storage may be unavailable */
-  }
-}
-
-/** Read the user's configured extra binary search paths.
- *  Stored as a JSON-encoded array of strings. Returns `[]` on
- *  missing / unparseable / read-failure so callers can present a
- *  clean editable list. */
-export async function readBinarySearchPaths(): Promise<string[]> {
-  try {
-    const raw = await getUserConfig(CONFIG_KEY_BINARY_SEARCH_PATHS);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((v): v is string => typeof v === "string");
-  } catch {
-    return [];
-  }
-}
-
-/** Persist the user's extra binary search paths. The Settings UI
- *  pairs this with `refreshBinarySearchPaths()` from `./api` so the
- *  in-process resolver picks up the change without a daemon
- *  restart. Empty / whitespace entries are filtered out before
- *  storage so the daemon never has to defensively re-clean. */
-export async function writeBinarySearchPaths(paths: string[]): Promise<void> {
-  try {
-    const cleaned = paths
-      .map((p) => p.trim())
-      .filter((p) => p.length > 0);
-    await setUserConfig(
-      CONFIG_KEY_BINARY_SEARCH_PATHS,
-      JSON.stringify(cleaned),
-    );
   } catch {
     /* storage may be unavailable */
   }

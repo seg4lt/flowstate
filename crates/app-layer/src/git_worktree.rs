@@ -4,12 +4,8 @@
 //! 3 of the architecture plan. They used to live alongside the Tauri
 //! command wrappers, but:
 //!
-//! - `WorktreeProvisionerImpl` (in `orchestration_adapters.rs`) needs
-//!   to call `create_git_worktree_internal` too — sharing a single
-//!   implementation avoids drift.
-//! - The future `flowstate-daemon` bin (Phase 6) must provision
-//!   worktrees identically to the UI; keeping the helpers in a
-//!   crate that has no Tauri dependency lets the daemon link them.
+//! Keeping the helpers in a crate with no Tauri dependency makes
+//! them reusable by the desktop shell and tests.
 //!
 //! The helpers are pure `std::process::Command` shells — no UI, no
 //! async runtime coupling. The Tauri crate retains thin `#[tauri::
@@ -18,27 +14,12 @@
 
 use std::process::Command;
 
-use zenui_provider_api::{hide_console_window_std, path_with_extras, resolve_cli_command};
-
 use serde::{Deserialize, Serialize};
 
-/// Build a `Command` for `git` already configured with:
-///   - the absolute path to `git` resolved through the workspace
-///     binary resolver (so the user's `binaries.search_paths` and
-///     platform fallbacks apply — critical on Windows where the GUI
-///     launch's PATH is stripped),
-///   - the console-window-hide flag on Windows,
-///   - PATH augmented for the child so anything `git` itself forks
-///     (ssh for `git fetch`, hooks, the configured editor, ...)
-///     also sees the user's extras.
-///
-/// Used by every git shell-out in this module so the four call sites
-/// stay in lockstep.
+/// Build the Git command. The Tauri shell hydrates its PATH from the
+/// user's login shell before any worktree operation runs.
 fn git_cmd() -> Command {
-    let mut cmd = Command::new(resolve_cli_command("git"));
-    hide_console_window_std(&mut cmd);
-    cmd.env("PATH", path_with_extras(&[]));
-    cmd
+    Command::new("git")
 }
 
 /// One entry in `git worktree list --porcelain`. Serialised to the

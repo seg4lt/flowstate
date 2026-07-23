@@ -30,7 +30,6 @@
 //! `Result<T, String>` to the webview; we preserve that.
 
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use axum::{
     Json, Router,
@@ -41,12 +40,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::usage::{
-    TopSessionRow, UsageAgentPayload, UsageBucket, UsageGroupBy, UsageRange, UsageStore,
-    UsageSummaryPayload, UsageTimeseriesPayload,
-};
 use crate::user_config::{ProjectDisplay, ProjectWorktree, SessionDisplay, UserConfigStore};
-use zenui_provider_api::RateLimitInfo;
 
 /// Sender side of the open-project signal. The HTTP route
 /// `/api/open-project` (called by the `flow` CLI) pushes paths
@@ -65,15 +59,11 @@ use zenui_provider_api::RateLimitInfo;
 pub type OpenProjectSender = tokio::sync::mpsc::UnboundedSender<String>;
 
 /// Bundled state handed to every handler. `user_config` is cheap
-/// to `Clone` (Arc<Mutex<Connection>> inside). `usage` is wrapped in
-/// `Arc` because `UsageStore` is not Clone, and `Option` because
-/// embedders whose usage store failed to open can still expose the
-/// config surface. `open_project` is `Option` for embedders that
+/// to `Clone` (Arc<Mutex<Connection>> inside). `open_project` is `Option` for embedders that
 /// don't wire the CLI bridge — a `None` returns 503 from the route.
 #[derive(Clone)]
 pub struct AppLayerApiState {
     pub user_config: UserConfigStore,
-    pub usage: Option<Arc<UsageStore>>,
     pub open_project: Option<OpenProjectSender>,
 }
 
@@ -109,17 +99,6 @@ pub fn router(state: AppLayerApiState) -> Router<()> {
             "/api/project_worktree/delete",
             post(delete_project_worktree_h),
         )
-        // usage analytics
-        .route("/api/usage/summary", post(usage_summary_h))
-        .route("/api/usage/timeseries", post(usage_timeseries_h))
-        .route("/api/usage/top_sessions", post(usage_top_sessions_h))
-        .route("/api/usage/by_agent", post(usage_by_agent_h))
-        .route("/api/usage/by_agent_role", post(usage_by_agent_role_h))
-        // Persisted snapshot of every rate-limit bucket (Anthropic
-        // 5h / weekly / overage). Read once on app boot to seed the
-        // chat-toolbar chips before the first turn lands the live
-        // event. GET (no body) — the response is the full small map.
-        .route("/api/usage/rate_limit_cache", get(usage_rate_limit_cache_h))
         // CLI bridge — the `flow` binary POSTs the user's project
         // path here. The Tauri shell drains the channel and emits
         // an `open-project` event the webview consumes to spawn
@@ -137,20 +116,6 @@ fn into_response<T: Serialize>(r: Result<T, String>) -> Response {
         Ok(v) => (StatusCode::OK, Json(v)).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e).into_response(),
     }
-}
-
-/// Wrap `Option<UsageStore>` access with a uniform 503 when the
-/// analytics db failed to open. Today the Tauri commands would
-/// return `Err("usage store not initialized")` in this case; the
-/// HTTP surface preserves that shape.
-fn usage_store(state: &AppLayerApiState) -> Result<Arc<UsageStore>, Response> {
-    state.usage.as_ref().cloned().ok_or_else(|| {
-        (
-            StatusCode::SERVICE_UNAVAILABLE,
-            "usage store not initialized".to_string(),
-        )
-            .into_response()
-    })
 }
 
 // ─── user_config kv ──────────────────────────────────────────────
@@ -303,106 +268,6 @@ async fn delete_project_worktree_h(
     Json(body): Json<ProjectIdBody>,
 ) -> Response {
     into_response(state.user_config.delete_project_worktree(&body.project_id))
-}
-
-// ─── usage analytics ────────────────────────────────────────────
-
-#[derive(Deserialize)]
-struct UsageSummaryBody {
-    range: UsageRange,
-    group_by: Option<UsageGroupBy>,
-}
-#[derive(Deserialize)]
-struct UsageTimeseriesBody {
-    range: UsageRange,
-    bucket: UsageBucket,
-    split_by: Option<UsageGroupBy>,
-}
-#[derive(Deserialize)]
-struct UsageTopSessionsBody {
-    range: UsageRange,
-    limit: Option<u32>,
-}
-#[derive(Deserialize)]
-struct UsageRangeBody {
-    range: UsageRange,
-}
-
-async fn usage_summary_h(
-    State(state): State<AppLayerApiState>,
-    Json(body): Json<UsageSummaryBody>,
-) -> Response {
-    let store = match usage_store(&state) {
-        Ok(s) => s,
-        Err(r) => return r,
-    };
-    let r: Result<UsageSummaryPayload, String> =
-        store.summary(body.range, body.group_by.unwrap_or_default());
-    into_response(r)
-}
-
-async fn usage_timeseries_h(
-    State(state): State<AppLayerApiState>,
-    Json(body): Json<UsageTimeseriesBody>,
-) -> Response {
-    let store = match usage_store(&state) {
-        Ok(s) => s,
-        Err(r) => return r,
-    };
-    let r: Result<UsageTimeseriesPayload, String> =
-        store.timeseries(body.range, body.bucket, body.split_by);
-    into_response(r)
-}
-
-async fn usage_top_sessions_h(
-    State(state): State<AppLayerApiState>,
-    Json(body): Json<UsageTopSessionsBody>,
-) -> Response {
-    let store = match usage_store(&state) {
-        Ok(s) => s,
-        Err(r) => return r,
-    };
-    let r: Result<Vec<TopSessionRow>, String> =
-        store.top_sessions(body.range, body.limit.unwrap_or(10));
-    into_response(r)
-}
-
-async fn usage_by_agent_h(
-    State(state): State<AppLayerApiState>,
-    Json(body): Json<UsageRangeBody>,
-) -> Response {
-    let store = match usage_store(&state) {
-        Ok(s) => s,
-        Err(r) => return r,
-    };
-    let r: Result<UsageAgentPayload, String> = store.summary_by_agent(body.range);
-    into_response(r)
-}
-
-async fn usage_by_agent_role_h(
-    State(state): State<AppLayerApiState>,
-    Json(body): Json<UsageRangeBody>,
-) -> Response {
-    let store = match usage_store(&state) {
-        Ok(s) => s,
-        Err(r) => return r,
-    };
-    let r: Result<UsageAgentPayload, String> = store.summary_by_agent_role(body.range);
-    into_response(r)
-}
-
-/// Every persisted rate-limit bucket. Called once on app boot to
-/// seed `state.rateLimits` before the first turn fires; the live
-/// `RuntimeEvent::RateLimitUpdated` stream takes over from there.
-/// GET-only because the request carries no parameters and we want
-/// the route to be inspectable from a browser when debugging.
-async fn usage_rate_limit_cache_h(State(state): State<AppLayerApiState>) -> Response {
-    let store = match usage_store(&state) {
-        Ok(s) => s,
-        Err(r) => return r,
-    };
-    let r: Result<Vec<RateLimitInfo>, String> = store.load_rate_limit_cache();
-    into_response(r)
 }
 
 // ─── CLI bridge ─────────────────────────────────────────────────

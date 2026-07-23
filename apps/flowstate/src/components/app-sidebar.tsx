@@ -5,7 +5,6 @@ import { open } from "@tauri-apps/plugin-dialog";
 import {
   Archive,
   ArchiveRestore,
-  BarChart3,
   ChevronRight,
   EllipsisVertical,
   FolderIcon,
@@ -66,7 +65,7 @@ import {
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { useApp, useProvisionFailures } from "@/stores/app-store";
+import { useApp } from "@/stores/app-store";
 import { useAttentionTone } from "@/hooks/use-attention-tone";
 import { cn } from "@/lib/utils";
 import { isMacOS } from "@/lib/popout";
@@ -220,12 +219,6 @@ function AppSidebarBody() {
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
-  // Red dot on the footer Settings icon when one or more
-  // runtime-provisioning phases failed at boot. Drives only the
-  // visual indicator below; the Settings page itself renders the
-  // banner + Retry buttons.
-  const provisionFailures = useProvisionFailures();
-  const hasProvisionFailures = provisionFailures.length > 0;
   // Aggregate "wants attention" tone across all non-active threads.
   // Drives the dot rendered next to the "flowstate" wordmark below
   // so a long thread list still has a persistent cue when the
@@ -1327,8 +1320,6 @@ function AppSidebarBody() {
       <SidebarFooter className="border-t border-sidebar-border">
         <SidebarMenu>
           <MoreMenu
-            hasProvisionFailures={hasProvisionFailures}
-            provisionFailureCount={provisionFailures.length}
             onNavigate={(to) => {
               navigate({ to });
               closeIfMobile();
@@ -1344,7 +1335,7 @@ function AppSidebarBody() {
 /**
  * Footer "More" entry. Renders a single sidebar row that on hover
  * (or focus) reveals a side-aligned popover with the full menu —
- * Usage, Settings, Features. We use a controlled DropdownMenu rather
+ * Settings and Features. We use a controlled DropdownMenu rather
  * than a hover-card so keyboard users still get the menu role +
  * arrow-key navigation; mouse users get the hover affordance the
  * user asked for via onMouseEnter / onMouseLeave on both the trigger
@@ -1352,21 +1343,13 @@ function AppSidebarBody() {
  * the cursor crosses the gap from trigger → menu).
  */
 function MoreMenu({
-  hasProvisionFailures,
-  provisionFailureCount,
   onNavigate,
 }: {
-  hasProvisionFailures: boolean;
-  provisionFailureCount: number;
   onNavigate: (
-    to: "/usage" | "/settings" | "/features",
+    to: "/settings" | "/features",
   ) => void;
 }) {
   const [open, setOpen] = React.useState(false);
-
-  const ariaLabel = hasProvisionFailures
-    ? `More (${provisionFailureCount} provisioning issue${provisionFailureCount === 1 ? "" : "s"})`
-    : "More";
 
   // Click + keyboard are owned by Radix's DropdownMenuTrigger
   // (composed onPointerDown / onKeyDown route through our controlled
@@ -1379,18 +1362,10 @@ function MoreMenu({
       <DropdownMenu open={open} onOpenChange={setOpen}>
         <DropdownMenuTrigger asChild>
           <SidebarMenuButton
-            aria-label={ariaLabel}
+            aria-label="More"
             onMouseEnter={() => setOpen(true)}
           >
-            <span className="relative inline-flex">
-              <MoreHorizontal />
-              {hasProvisionFailures ? (
-                <span
-                  aria-hidden="true"
-                  className="absolute -right-0.5 -top-0.5 inline-block h-2 w-2 rounded-full bg-red-500 ring-1 ring-background"
-                />
-              ) : null}
-            </span>
+            <MoreHorizontal />
             <span>More</span>
           </SidebarMenuButton>
         </DropdownMenuTrigger>
@@ -1406,25 +1381,10 @@ function MoreMenu({
           className="w-56 p-1.5"
         >
           <DropdownMenuItem
-            onClick={() => onNavigate("/usage")}
-            className="gap-2.5 px-2.5 py-2 text-sm"
-          >
-            <BarChart3 className="h-4 w-4" />
-            <span>Usage</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem
             onClick={() => onNavigate("/settings")}
             className="gap-2.5 px-2.5 py-2 text-sm"
           >
-            <span className="relative inline-flex">
-              <Settings className="h-4 w-4" />
-              {hasProvisionFailures ? (
-                <span
-                  aria-hidden="true"
-                  className="absolute -right-0.5 -top-0.5 inline-block h-1.5 w-1.5 rounded-full bg-red-500 ring-1 ring-popover"
-                />
-              ) : null}
-            </span>
+            <Settings className="h-4 w-4" />
             <span>Settings</span>
           </DropdownMenuItem>
           <DropdownMenuItem

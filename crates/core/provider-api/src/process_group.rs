@@ -55,9 +55,6 @@
 
 use tokio::process::{Child, Command};
 
-#[cfg(unix)]
-use std::os::unix::process::CommandExt;
-
 #[cfg(windows)]
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE},

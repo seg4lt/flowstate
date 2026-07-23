@@ -1,18 +1,15 @@
 //! `flow` — the Flowstate command-line companion.
 //!
 //! ```text
-//! flow [PATH]              Open a thread on PATH in the running app
-//! flow mcp-setup [FLAGS]   Register Flowstate MCP in agent CLI configs
-//! flow mcp-server          MCP stdio proxy (reads daemon.handshake for port)
+//! flow [PATH]              Open a terminal on PATH in the running app
 //! ```
 //!
 //! Resolves `PATH` (default `.`) to an absolute path, locates the
 //! running Flowstate desktop app via its handshake file under the
 //! OS app-data directory, and POSTs the path to the app's loopback
 //! HTTP server. The desktop app then either reuses the matching
-//! project or creates one, starts a new thread on it using the
-//! user's saved default provider/model/effort/permission_mode, and
-//! brings its window to the front.
+//! project or creates one, opens its configured terminal command,
+//! and brings the window to the front.
 //!
 //! The CLI does NOT launch the app: if Flowstate isn't running we
 //! print a clear message and exit non-zero. Auto-launch would mean
@@ -95,14 +92,6 @@ fn run() -> Result<()> {
     };
 
     match sub.as_str() {
-        "mcp-setup" | "mcp_setup" => {
-            zenui_provider_api::mcp_setup::run_from_flow_cli().map_err(|e| anyhow!(e))?;
-            Ok(())
-        }
-        "mcp-server" | "mcp_server" => {
-            flowstate_mcp_server::run_blocking().map_err(|e| anyhow!("mcp-server: {e:#}"))?;
-            Ok(())
-        }
         "help" => {
             print_help();
             Ok(())
@@ -141,13 +130,9 @@ fn print_help() {
          \n\
          USAGE:\n    \
          {bin} [PATH]\n    \
-         {bin} mcp-setup [--dry-run] [--remove]\n\
-         {bin} mcp-server\n\
          \n\
          COMMANDS:\n    \
-         [PATH]              Open a thread on PATH (default: .)\n    \
-         mcp-setup           Register Flowstate MCP in Claude/Codex/Copilot/OpenCode/Cursor configs\n\
-         mcp-server          MCP stdio proxy (used by agent configs; reads live port)\n\
+         [PATH]              Open a terminal on PATH (default: .)\n\
          \n\
          The Flowstate desktop app must be running.\n\
          Install this CLI from Flowstate Settings → Install CLI if `flow` is not found.",

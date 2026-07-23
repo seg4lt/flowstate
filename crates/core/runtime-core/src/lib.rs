@@ -29,12 +29,12 @@ use zenui_provider_api::{
     AppSnapshot, BackgroundShellStatus, BackgroundTaskSnapshot, BackgroundTaskStatus,
     BashOutputSnapshot, BootstrapPayload, ClientMessage, CommandCatalog, ContentBlock,
     FileChangeRecord, ImageAttachment, PermissionDecision, PermissionMode, PlanRecord, PlanStatus,
-    PollOutcome, ProviderAdapter, ProviderKind, ProviderSessionState, ProviderStatus,
-    ProviderTurnEvent, ReasoningEffort, RewindConflictWire, RewindOutcomeWire,
-    RewindUnavailableReason, RuntimeCall, RuntimeCallError, RuntimeCallOrigin, RuntimeCallResult,
-    RuntimeEvent, ServerMessage, SessionDetail, SessionLinkReason, SessionStatus, SubagentRecord,
-    SubagentStatus, ThinkingMode, TokenUsage, ToolCall, ToolCallStatus, TurnEventSink, TurnRecord,
-    TurnSource, TurnStatus, UserInput, UserInputAnswer,
+    PollOutcome, ProviderAdapter, ProviderKind, ProviderStatus, ProviderTurnEvent, ReasoningEffort,
+    RewindConflictWire, RewindOutcomeWire, RewindUnavailableReason, RuntimeCall, RuntimeCallError,
+    RuntimeCallOrigin, RuntimeCallResult, RuntimeEvent, ServerMessage, SessionDetail,
+    SessionLinkReason, SessionStatus, SubagentRecord, SubagentStatus, ThinkingMode, TokenUsage,
+    ToolCall, ToolCallStatus, TurnEventSink, TurnRecord, TurnSource, TurnStatus, UserInput,
+    UserInputAnswer,
 };
 
 use crate::orchestration::{
@@ -2591,20 +2591,6 @@ impl RuntimeCore {
             ClientMessage::ListArchivedSessions => {
                 let sessions = self.persistence.list_archived_session_summaries().await;
                 Some(ServerMessage::ArchivedSessionsList { sessions })
-            }
-
-            // Goal-tracking is half-wired today (codex adapter emits
-            // `ThreadGoalUpdated`/`ThreadGoalCleared`; ClientMessage
-            // exposes Set/Clear; runtime-core hasn't picked which
-            // adapter call to forward through yet). Drop with a debug
-            // log so the build passes; replace with the actual
-            // dispatch once the runtime side of the feature lands.
-            other @ (ClientMessage::SetGoal { .. } | ClientMessage::ClearGoal { .. }) => {
-                tracing::debug!(
-                    ?other,
-                    "goal-tracking client message arrived before runtime wiring; ignoring"
-                );
-                None
             }
         }
     }
